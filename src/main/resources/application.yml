@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: dietitian-platform
+
+  datasource:
+    url: jdbc:postgresql://db.obossnysdfbyuukpysjo.supabase.co:5432/postgres
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  jpa:
+    hibernate:
+      ddl-auto: update   # switch to 'validate' once schema is stable + use Flyway/Liquibase for real migrations
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  mail:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT}
+    username: ${SMTP_USER}
+    password: ${SMTP_PASS}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+server:
+  port: ${PORT}
+
+app:
+  frontend-url: ${FRONTEND_URL}
+  email-from: ${EMAIL_FROM}
+  admin-notification-email: ${ADMIN_NOTIFICATION_EMAIL}
+  meeting-link: ${MEETING_LINK}
+  consultation-fee-inr: ${CONSULTATION_FEE_INR}
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID}
+  key-secret: ${RAZORPAY_KEY_SECRET}
