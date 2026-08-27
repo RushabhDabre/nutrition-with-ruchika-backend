@@ -1,0 +1,92 @@
+package com.dietitian.booking;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/**
+ * A public consultation booking - created BEFORE someone is a Client.
+ * This is intentionally separate from the `clients` table: most people who
+ * book a paid consultation never convert into an enrolled client. Once
+ * Ruchika decides to onboard someone after the call, a Client row gets
+ * created (client_id below links to it, nullable until that happens).
+ */
+@Entity
+@Table(name = "consultation_bookings")
+@Getter
+@Setter
+public class ConsultationBooking {
+
+    @Id
+    @GeneratedValue
+    private UUID id;
+
+    // ===== Intake form fields =====
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false)
+    private Integer age;
+
+    @Column(nullable = false)
+    private String gender;
+
+    @Column(nullable = false)
+    private Double weightKg;
+
+    @Column(nullable = false)
+    private Double heightCm;
+
+    @Column(nullable = false, length = 500)
+    private String goal;
+
+    @Column(nullable = false)
+    private String phone;
+
+    @Column(nullable = false)
+    private String email;
+
+    @Column(nullable = false)
+    private String city;
+
+    @Column(nullable = false)
+    private String dietType;
+
+    @Column(length = 500)
+    private String medication;
+
+    @Column(nullable = false)
+    private String preferredSlot;
+
+    // ===== Payment =====
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private BookingStatus status = BookingStatus.PENDING;
+
+    @Column(nullable = false)
+    private Integer amountPaidInr;
+
+    @Column(nullable = false)
+    private Boolean consultationFeeAdjustable = true;
+
+    @Column(unique = true)
+    private String razorpayOrderId;
+
+    private String razorpayPaymentId;
+
+    // ===== Meeting =====
+    private String meetingLink;
+
+    // ===== Conversion tracking =====
+    // Set once Ruchika converts this lead into a real Client after the call.
+    private UUID convertedClientId;
+
+    // ===== Timestamps =====
+    @Column(nullable = false, updatable = false)
+    private LocalDateTime createdAt = LocalDateTime.now();
+
+    private LocalDateTime confirmedAt;
+}
