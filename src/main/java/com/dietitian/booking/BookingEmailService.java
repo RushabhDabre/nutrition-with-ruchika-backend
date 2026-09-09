@@ -7,8 +7,14 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+
 @Service
 public class BookingEmailService {
+
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy");
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("h:mm a");
 
     private final JavaMailSender mailSender;
 
@@ -22,6 +28,13 @@ public class BookingEmailService {
         this.mailSender = mailSender;
     }
 
+    /** e.g. "Monday, 15 January 2026, 9:00 AM - 10:00 AM" */
+    private String formatSlot(ConsultationBooking booking) {
+        LocalTime end = booking.getSlotStartTime().plusHours(1);
+        return booking.getBookingDate().format(DATE_FMT) + ", "
+                + booking.getSlotStartTime().format(TIME_FMT) + " - " + end.format(TIME_FMT);
+    }
+
     public void sendClientConfirmation(ConsultationBooking booking) {
         String html = """
             <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:0 auto;color:#1e293b;">
@@ -32,7 +45,7 @@ public class BookingEmailService {
                 <p>Hi %s,</p>
                 <p>Thank you for booking a consultation with <strong>Nutrition with Ruchika</strong>. Your payment of ₹%d has been received and your slot is confirmed.</p>
                 <table style="width:100%%;border-collapse:collapse;margin:24px 0;">
-                  <tr><td style="padding:8px 0;color:#64748b;">Preferred time slot</td><td style="padding:8px 0;font-weight:600;">%s</td></tr>
+                  <tr><td style="padding:8px 0;color:#64748b;">Appointment</td><td style="padding:8px 0;font-weight:600;">%s</td></tr>
                   <tr><td style="padding:8px 0;color:#64748b;">Goal</td><td style="padding:8px 0;font-weight:600;">%s</td></tr>
                   <tr><td style="padding:8px 0;color:#64748b;">Booking ID</td><td style="padding:8px 0;font-weight:600;">%s</td></tr>
                 </table>
@@ -40,13 +53,13 @@ public class BookingEmailService {
                   <p style="margin:0 0 8px;color:#64748b;font-size:13px;">YOUR MEETING LINK</p>
                   <a href="%s" style="color:#6366f1;font-weight:700;font-size:16px;word-break:break-all;">%s</a>
                 </div>
-                <p style="font-size:14px;color:#64748b;">Ruchika will join you at your preferred slot. If you need to reschedule, just reply to this email or reach out on WhatsApp.</p>
+                <p style="font-size:14px;color:#64748b;">Ruchika will join you at the scheduled time above. If you need to reschedule, just reply to this email or reach out on WhatsApp.</p>
                 <p style="font-size:13px;color:#94a3b8;margin-top:28px;">Note: This ₹%d consultation fee is fully adjustable against any program you enroll in afterward.</p>
                 <p style="margin-top:28px;">Looking forward to speaking with you!<br/><strong>Ruchika</strong></p>
               </div>
             </div>
             """.formatted(
-                booking.getName(), booking.getAmountPaidInr(), booking.getPreferredSlot(),
+                booking.getName(), booking.getAmountPaidInr(), formatSlot(booking),
                 booking.getGoal(), booking.getId(), booking.getMeetingLink(), booking.getMeetingLink(),
                 booking.getAmountPaidInr()
         );
@@ -67,7 +80,7 @@ public class BookingEmailService {
                 <tr><td style="padding:6px 0;color:#64748b;">City</td><td style="padding:6px 0;">%s</td></tr>
                 <tr><td style="padding:6px 0;color:#64748b;">Diet type</td><td style="padding:6px 0;">%s</td></tr>
                 <tr><td style="padding:6px 0;color:#64748b;">Medication</td><td style="padding:6px 0;">%s</td></tr>
-                <tr><td style="padding:6px 0;color:#64748b;">Preferred slot</td><td style="padding:6px 0;"><b>%s</b></td></tr>
+                <tr><td style="padding:6px 0;color:#64748b;">Appointment</td><td style="padding:6px 0;"><b>%s</b></td></tr>
                 <tr><td style="padding:6px 0;color:#64748b;">Amount paid</td><td style="padding:6px 0;">₹%d</td></tr>
                 <tr><td style="padding:6px 0;color:#64748b;">Payment ID</td><td style="padding:6px 0;">%s</td></tr>
               </table>
@@ -77,10 +90,10 @@ public class BookingEmailService {
                 booking.getHeightCm(), booking.getWeightKg(), booking.getGoal(),
                 booking.getPhone(), booking.getCity(), booking.getDietType(),
                 booking.getMedication() == null ? "—" : booking.getMedication(),
-                booking.getPreferredSlot(), booking.getAmountPaidInr(), booking.getRazorpayPaymentId()
+                formatSlot(booking), booking.getAmountPaidInr(), booking.getRazorpayPaymentId()
         );
 
-        send(adminEmail, "New Booking: " + booking.getName() + " (" + booking.getPreferredSlot() + ")", html);
+        send(adminEmail, "New Booking: " + booking.getName() + " (" + formatSlot(booking) + ")", html);
     }
 
     private void send(String to, String subject, String html) {

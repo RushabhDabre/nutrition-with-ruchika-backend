@@ -2,18 +2,44 @@ package com.dietitian.booking;
 
 import com.dietitian.dto.BookingIntakeRequest;
 import com.dietitian.dto.CreateOrderResponse;
+import com.dietitian.dto.DateAvailability;
+import com.dietitian.dto.SlotAvailability;
 import com.razorpay.Order;
 import com.razorpay.RazorpayException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.UUID;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class BookingService {
+
+    // The bookable day: 9AM to 6PM in 1-hour slots (9 slots total).
+    // This is the single source of truth for slot times - the frontend
+    // doesn't hardcode this list, it just renders whatever
+    // GET /api/bookings/availability returns, so changing this list here
+    // is enough to change the bookable hours platform-wide.
+    private static final List<LocalTime> SLOT_TIMES = List.of(
+            LocalTime.of(9, 0), LocalTime.of(10, 0), LocalTime.of(11, 0),
+            LocalTime.of(12, 0), LocalTime.of(13, 0), LocalTime.of(14, 0),
+            LocalTime.of(15, 0), LocalTime.of(16, 0), LocalTime.of(17, 0)
+    );
+
+    // How long a PENDING (unpaid) booking holds its slot before it's
+    // treated as abandoned and the slot opens back up. Covers someone who
+    // starts checkout, closes the Razorpay popup, and never comes back.
+    private static final int PENDING_HOLD_MINUTES = 15;
+
+    private static final DateTimeFormatter LABEL_FMT = DateTimeFormatter.ofPattern("h:mm a");
 
     private final ConsultationBookingRepository repository;
     private final RazorpayService razorpayService;
@@ -23,20 +49,76 @@ public class BookingService {
     private String meetingLink;
 
     public BookingService(ConsultationBookingRepository repository,
-                           RazorpayService razorpayService,
-                           BookingEmailService emailService) {
+                          RazorpayService razorpayService,
+                          BookingEmailService emailService) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
     }
 
     /**
-     * Step 1: client submits the intake form. We create a Razorpay order
-     * and save a PENDING booking row keyed by that order id. Nothing is
-     * confirmed yet - that only happens once payment is verified.
+     * Returns all 9 hourly slots for a given date, each flagged available
+     * or not. Used by the frontend to render the slot picker.
+     */
+    public List<SlotAvailability> getAvailableSlots(LocalDate date) {
+        LocalDateTime pendingCutoff = LocalDateTime.now().minusMinutes(PENDING_HOLD_MINUTES);
+        List<ConsultationBooking> active = repository.findActiveBookingsForDate(date, pendingCutoff);
+        Set<LocalTime> takenTimes = active.stream()
+                .map(ConsultationBooking::getSlotStartTime)
+                .collect(Collectors.toSet());
+
+        return SLOT_TIMES.stream()
+                .map(t -> new SlotAvailability(t, t.format(LABEL_FMT), !takenTimes.contains(t)))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Same as getAvailableSlots but for a range of upcoming days - powers
+     * a tabbed date-picker UI showing several days at once instead of one
+     * date at a time.
+     */
+    public List<DateAvailability> getAvailabilityRange(int days) {
+        LocalDate start = LocalDate.now();
+        List<DateAvailability> result = new ArrayList<>();
+        for (int i = 0; i < days; i++) {
+            LocalDate date = start.plusDays(i);
+            result.add(new DateAvailability(date, getAvailableSlots(date)));
+        }
+        return result;
+    }
+
+    /**
+     * Step 1: client submits the intake form. We validate the requested
+     * slot is still free, create a Razorpay order, and save a PENDING
+     * booking row keyed by that order id. Nothing is confirmed yet - that
+     * only happens once payment is verified.
+     *
+     * NOTE on concurrency: this is a check-then-act pattern (check slot is
+     * free, then insert) without a DB-level unique constraint backing it,
+     * so it's not perfectly race-proof under high concurrent load - two
+     * requests for the exact same slot within milliseconds of each other
+     * could theoretically both pass the check. For a single dietitian's
+     * booking volume this is a non-issue in practice; if this ever needs
+     * to be bulletproof (e.g. many staff/dietitians on the platform), add
+     * a DB unique constraint on (booking_date, slot_start_time) scoped to
+     * active statuses.
      */
     @Transactional
     public CreateOrderResponse createOrder(BookingIntakeRequest request) {
+        if (!SLOT_TIMES.contains(request.getSlotStartTime())) {
+            throw new IllegalArgumentException("Invalid time slot selected.");
+        }
+        if (request.getBookingDate().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Booking date cannot be in the past.");
+        }
+
+        LocalDateTime pendingCutoff = LocalDateTime.now().minusMinutes(PENDING_HOLD_MINUTES);
+        List<ConsultationBooking> existing = repository.findActiveBookingsForSlot(
+                request.getBookingDate(), request.getSlotStartTime(), pendingCutoff);
+        if (!existing.isEmpty()) {
+            throw new IllegalStateException("This slot has just been booked by someone else. Please choose another.");
+        }
+
         ConsultationBooking booking = new ConsultationBooking();
         booking.setName(request.getName());
         booking.setAge(request.getAge());
@@ -49,7 +131,8 @@ public class BookingService {
         booking.setCity(request.getCity());
         booking.setDietType(request.getDietType());
         booking.setMedication(request.getMedication());
-        booking.setPreferredSlot(request.getPreferredSlot());
+        booking.setBookingDate(request.getBookingDate());
+        booking.setSlotStartTime(request.getSlotStartTime());
         booking.setAmountPaidInr(razorpayService.getConsultationFeeInr());
         booking.setStatus(BookingStatus.PENDING);
 
@@ -88,7 +171,7 @@ public class BookingService {
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setRazorpayPaymentId(paymentId);
         booking.setMeetingLink(meetingLink);
-        booking.setConfirmedAt(java.time.LocalDateTime.now());
+        booking.setConfirmedAt(LocalDateTime.now());
         repository.save(booking);
 
         // Payment + booking are already durably saved at this point - email

@@ -4,6 +4,9 @@ import jakarta.validation.constraints.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+
 @Getter
 @Setter
 public class BookingIntakeRequest {
@@ -45,6 +48,9 @@ public class BookingIntakeRequest {
 
     private String medication; // optional
 
-    @NotBlank
-    private String preferredSlot;
+    @NotNull
+    private LocalDate bookingDate;
+
+    @NotNull
+    private LocalTime slotStartTime;
 }
