@@ -2,15 +2,19 @@ package com.dietitian.booking;
 
 import com.dietitian.dto.BookingIntakeRequest;
 import com.dietitian.dto.CreateOrderResponse;
+import com.dietitian.dto.DateAvailability;
+import com.dietitian.dto.SlotAvailability;
 import com.dietitian.dto.VerifyPaymentRequest;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/bookings")
+@RequestMapping("/api")
 public class BookingController {
 
     private final BookingService bookingService;
@@ -19,12 +23,12 @@ public class BookingController {
         this.bookingService = bookingService;
     }
 
-    @PostMapping("/create-order")
+    @PostMapping("/bookings/create-order")
     public ResponseEntity<CreateOrderResponse> createOrder(@Valid @RequestBody BookingIntakeRequest request) {
         return ResponseEntity.ok(bookingService.createOrder(request));
     }
 
-    @PostMapping("/verify-payment")
+    @PostMapping("/bookings/verify-payment")
     public ResponseEntity<?> verifyPayment(@Valid @RequestBody VerifyPaymentRequest request) {
         ConsultationBooking booking = bookingService.verifyPayment(
                 request.getRazorpayOrderId(),
@@ -34,12 +38,26 @@ public class BookingController {
         return ResponseEntity.ok(new VerifyPaymentResponse(true, booking));
     }
 
+    @GetMapping("/bookings/availability")
+    public ResponseEntity<List<SlotAvailability>> getAvailability(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(bookingService.getAvailableSlots(date));
+    }
+
+    @GetMapping("/bookings/availability-range")
+    public ResponseEntity<List<DateAvailability>> getAvailabilityRange(
+            @RequestParam(defaultValue = "7") int days) {
+        if (days < 1 || days > 30) {
+            throw new IllegalArgumentException("days must be between 1 and 30");
+        }
+        return ResponseEntity.ok(bookingService.getAvailabilityRange(days));
+    }
+
     /**
-     * NOTE: no authentication on this yet - fine while you're the only one
-     * hitting it locally, but add admin auth (reuse the JWT setup from the
-     * main platform's User/auth module) before this is exposed publicly.
+     * Moved under /api/admin/** for a single consistent security rule
+     * covering all admin-only endpoints (bookings list, content CRUD).
      */
-    @GetMapping
+    @GetMapping("/admin/bookings")
     public ResponseEntity<List<ConsultationBooking>> getBookings() {
         return ResponseEntity.ok(bookingService.getConfirmedBookings());
     }

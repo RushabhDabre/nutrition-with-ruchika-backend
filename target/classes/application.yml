@@ -36,6 +36,8 @@ app:
   admin-notification-email: ${ADMIN_NOTIFICATION_EMAIL}
   meeting-link: ${MEETING_LINK}
   consultation-fee-inr: ${CONSULTATION_FEE_INR}
+  admin-username: ${APP_ADMIN_USERNAME}
+  admin-password: ${APP_ADMIN_PASSWORD}
 
 razorpay:
   key-id: ${RAZORPAY_KEY_ID}

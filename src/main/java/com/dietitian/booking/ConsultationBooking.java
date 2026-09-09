@@ -4,7 +4,9 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.UUID;
 
 /**
@@ -59,7 +61,10 @@ public class ConsultationBooking {
     private String medication;
 
     @Column(nullable = false)
-    private String preferredSlot;
+    private LocalDate bookingDate;
+
+    @Column(nullable = false)
+    private LocalTime slotStartTime; // hourly slot, e.g. 09:00 means the 9AM-10AM slot
 
     // ===== Payment =====
     @Enumerated(EnumType.STRING)

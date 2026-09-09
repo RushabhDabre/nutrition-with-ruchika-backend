@@ -1,1 +1,11 @@
+# ENV files
 .env
+.env.local
+.properties.local
+.yml.local
+
+target/
+build/
+out/
+.gradle/
+.class
