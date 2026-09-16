@@ -3,7 +3,7 @@ spring:
     name: nutritionwithruchika
 
   datasource:
-    url: jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres
+    url: jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
 
