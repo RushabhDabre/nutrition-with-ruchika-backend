@@ -8,4 +8,5 @@ target/
 build/
 out/
 .gradle/
-.class
+.vs
+# .class

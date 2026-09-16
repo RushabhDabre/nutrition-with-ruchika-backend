@@ -108,6 +108,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/site-settings").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/testimonials").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/banners").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/help-areas").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/why-choose-me").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/services").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/faqs").permitAll()
 
                 // Everything admin-only in one rule - bookings list, site
                 // settings edit, testimonials CRUD, banners CRUD.
