@@ -53,6 +53,8 @@ app:
   consultation-fee-inr: ${CONSULTATION_FEE_INR}
   admin-username: ${APP_ADMIN_USERNAME}
   admin-password: ${APP_ADMIN_PASSWORD}
+  cookie-secure: ${COOKIE_SECURE:false}
+  cookie-same-site: ${COOKIE_SAME_SITE:Lax}
 
 razorpay:
   key-id: ${RAZORPAY_KEY_ID}
