@@ -8,6 +8,7 @@ spring:
     password: ${DB_PASSWORD}
 
   jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       ddl-auto: update   #   switch to 'validate' once schema is stable + use Flyway/Liquibase for real migrations
     show-sql: false
@@ -29,6 +30,13 @@ spring:
 
 server:
   port: ${PORT}
+
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: ${COOKIE_SECURE:false}
+        same-site: ${COOKIE_SAME_SITE:lax}
 
 app:
   frontend-url: ${FRONTEND_URL}

@@ -5,6 +5,7 @@
     <option name="envFilePaths">
       <option value="$PROJECT_DIR$/.env" />
     </option>
+    <module name="dietitian-platform" />
     <selectedOptions>
       <option name="environmentVariables" />
     </selectedOptions>

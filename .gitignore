@@ -2,8 +2,7 @@
 .env
 .env.local
 .properties.local
-.yml.local
-
+.lst
 target/
 build/
 out/

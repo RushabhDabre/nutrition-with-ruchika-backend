@@ -1,10 +1,13 @@
 package com.dietitian.config;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -14,6 +17,10 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -22,13 +29,11 @@ import java.util.List;
 
 /**
  * IMPORTANT: this is a stopgap, not the final auth story.
- *
  * All /api/admin/** endpoints (bookings list, site settings edit,
  * testimonials CRUD, banners CRUD) require this single HTTP Basic admin
  * account, since there's no proper login system built yet for
  * Ruchika/staff. Swap for real JWT auth once the User/Dietitian login
  * module exists - see the dietitian-platform project notes.
- *
  * Everything under /api/bookings/create-order, /api/bookings/verify-payment,
  * /api/bookings/availability*, /api/site-settings, /api/testimonials, and
  * /api/banners (GET only) stays public - these are read by anonymous
@@ -61,12 +66,41 @@ public class SecurityConfig {
         return new InMemoryUserDetailsManager(admin);
     }
 
+    /**
+     * AuthenticationManager used by AuthService.
+     */
+    @Bean
+    public AuthenticationManager authenticationManager(
+            AuthenticationConfiguration configuration
+    ) throws Exception {
+
+        return configuration.getAuthenticationManager();
+    }
+
+    /**
+     * Stores authenticated SecurityContext in HTTP session.
+     */
+    @Bean
+    public SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    /**
+     * CSRF token stored in XSRF-TOKEN cookie.
+     * React reads this cookie and sends it back as X-XSRF-TOKEN.
+     */
+    @Bean
+    public CsrfTokenRepository csrfTokenRepository() {
+        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+    }
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOrigins(List.of(
                 "http://localhost:3000",
+                "http://localhost:3001",
                 frontendUrl
         ));
 
@@ -93,10 +127,31 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .cors(Customizer.withDefaults())
-            .csrf(csrf -> csrf.disable()) // stateless, token-less API - no cookie sessions, so CSRF protection doesn't apply
-            .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository())
+                )
+            .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                /*
+                 * Persist SecurityContext in HTTP session.
+                 */
+                .securityContext(sc ->
+                        sc.securityContextRepository(
+                                securityContextRepository()
+                        )
+                )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/health").permitAll()
+                    .requestMatchers(
+                            "/api/auth/login",
+                            "/api/auth/csrf"
+                    )
+                    .permitAll()
+
+                    .requestMatchers(
+                            "/api/auth/me",
+                            "/api/auth/logout"
+                    )
+                    .authenticated()
 
                 // Booking - public read/write (anonymous visitors book without an account)
                 .requestMatchers(HttpMethod.GET, "/api/bookings/availability").permitAll()
@@ -119,7 +174,23 @@ public class SecurityConfig {
 
                 .anyRequest().authenticated()
             )
-            .httpBasic(Customizer.withDefaults());
+                .logout(logout -> logout
+
+                        .logoutUrl("/api/auth/logout")
+
+                        .invalidateHttpSession(true)
+
+                        .clearAuthentication(true)
+
+                        .deleteCookies("JSESSIONID")
+
+                        .logoutSuccessHandler(
+                                (request, response, authentication) ->
+                                        response.setStatus(
+                                                HttpServletResponse.SC_NO_CONTENT
+                                        )
+                        )
+                );
 
         return http.build();
     }

@@ -21,10 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -193,5 +190,18 @@ public class BookingService {
 
     public List<ConsultationBooking> getConfirmedBookings() {
         return repository.findByStatusOrderByConfirmedAtDesc(BookingStatus.CONFIRMED);
+    }
+
+    @Transactional
+    public void markAsViewed(UUID id) {
+        ConsultationBooking booking = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found"));
+
+        booking.setViewed(true);
+        repository.save(booking);
+    }
+
+    public long getUnviewedConfirmedBookingCount() {
+        return repository.countByStatusAndViewedFalse(BookingStatus.CONFIRMED);
     }
 }

@@ -28,4 +28,6 @@ public interface ConsultationBookingRepository extends JpaRepository<Consultatio
     List<ConsultationBooking> findActiveBookingsForSlot(@Param("date") LocalDate date,
                                                         @Param("time") LocalTime time,
                                                         @Param("pendingCutoff") LocalDateTime pendingCutoff);
+
+    long countByStatusAndViewedFalse(BookingStatus status);
 }

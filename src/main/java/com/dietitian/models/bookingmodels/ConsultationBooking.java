@@ -94,4 +94,7 @@ public class ConsultationBooking {
     private LocalDateTime createdAt = LocalDateTime.now();
 
     private LocalDateTime confirmedAt;
+
+    @Column(nullable = false)
+    private Boolean viewed = false;
 }

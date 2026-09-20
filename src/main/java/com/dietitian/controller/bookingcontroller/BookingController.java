@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api")
@@ -64,6 +65,21 @@ public class BookingController {
     @GetMapping("/admin/bookings")
     public ResponseEntity<List<ConsultationBooking>> getBookings() {
         return ResponseEntity.ok(bookingService.getConfirmedBookings());
+    }
+
+    @GetMapping("/admin/bookings/unviewed-count")
+    public ResponseEntity<Long> getUnviewedBookingCount() {
+        return ResponseEntity.ok(
+                bookingService.getUnviewedConfirmedBookingCount()
+        );
+    }
+
+    @PatchMapping("/admin/bookings/{id}/viewed")
+    public ResponseEntity<Void> markBookingAsViewed(
+            @PathVariable UUID id
+    ) {
+        bookingService.markAsViewed(id);
+        return ResponseEntity.noContent().build();
     }
 
     record VerifyPaymentResponse(boolean success, ConsultationBooking booking) {}

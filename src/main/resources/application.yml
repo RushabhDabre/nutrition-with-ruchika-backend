@@ -31,6 +31,13 @@ spring:
 server:
   port: ${PORT}
 
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: ${COOKIE_SECURE:false}
+        same-site: ${COOKIE_SAME_SITE:lax}
+
 app:
   frontend-url: ${FRONTEND_URL}
   email-from: ${EMAIL_FROM}
