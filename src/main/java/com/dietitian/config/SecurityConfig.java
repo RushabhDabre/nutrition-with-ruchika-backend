@@ -143,6 +143,10 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository())
+                        .ignoringRequestMatchers(
+                                "/api/bookings/create-order",
+                                "/api/bookings/verify-payment"
+                        )
                 )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 /*
