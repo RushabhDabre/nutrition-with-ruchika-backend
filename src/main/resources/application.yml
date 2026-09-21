@@ -56,6 +56,10 @@ app:
   cookie-secure: ${COOKIE_SECURE:false}
   cookie-same-site: ${COOKIE_SAME_SITE:Lax}
   email-retry-delay-ms: ${EMAIL_RETRY_DELAY_MS:60000}
+  calendar:
+    time-zone: ${APP_CALENDAR_TIME_ZONE:Asia/Kolkata}
+    organizer-email: ${APP_CALENDAR_ORGANIZER_EMAIL}
+    organizer-name: ${APP_CALENDAR_ORGANIZER_NAME:Nutrition with Ruchika}
 
 razorpay:
   key-id: ${RAZORPAY_KEY_ID}

@@ -167,8 +167,10 @@ public class SecurityConfig {
                 // Booking - public read/write (anonymous visitors book without an account)
                 .requestMatchers(HttpMethod.GET, "/api/bookings/availability").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/bookings/availability-range").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/bookings/payment-status").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/bookings/create-order").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/bookings/verify-payment").permitAll()
+
 
                 // Content - public read only, all writes go through /api/admin/**
                 .requestMatchers(HttpMethod.GET, "/api/site-settings").permitAll()

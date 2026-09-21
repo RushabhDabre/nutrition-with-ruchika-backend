@@ -1,10 +1,6 @@
 package com.dietitian.controller.bookingcontroller;
 
-import com.dietitian.dto.BookingIntakeRequest;
-import com.dietitian.dto.CreateOrderResponse;
-import com.dietitian.dto.DateAvailability;
-import com.dietitian.dto.SlotAvailability;
-import com.dietitian.dto.VerifyPaymentRequest;
+import com.dietitian.dto.*;
 
 import com.dietitian.service.bookingservice.BookingService;
 import com.dietitian.models.bookingmodels.ConsultationBooking;
@@ -80,6 +76,15 @@ public class BookingController {
     ) {
         bookingService.markAsViewed(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/bookings/payment-status")
+    public ResponseEntity<PaymentRecoveryResponse> getPaymentRecoveryStatus(
+            @RequestParam String orderId
+    ) {
+        return ResponseEntity.ok(
+                bookingService.getPaymentRecoveryStatus(orderId)
+        );
     }
 
     record VerifyPaymentResponse(boolean success, ConsultationBooking booking) {}

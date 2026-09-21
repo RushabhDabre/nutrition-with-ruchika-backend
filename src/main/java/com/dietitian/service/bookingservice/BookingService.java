@@ -4,10 +4,10 @@ import com.dietitian.dto.BookingIntakeRequest;
 import com.dietitian.dto.CreateOrderResponse;
 import com.dietitian.dto.DateAvailability;
 import com.dietitian.dto.SlotAvailability;
+import com.dietitian.dto.PaymentRecoveryResponse;
 
+import com.dietitian.service.notificationservice.NotificationService;
 import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
-import com.dietitian.service.bookingservice.RazorpayService;
-import com.dietitian.service.bookingservice.BookingEmailService;
 import com.dietitian.models.bookingmodels.ConsultationBooking;
 import com.dietitian.models.bookingmodels.BookingStatus;
 
@@ -48,16 +48,19 @@ public class BookingService {
     private final ConsultationBookingRepository repository;
     private final RazorpayService razorpayService;
     private final BookingEmailService emailService;
+    private final NotificationService notificationService;
 
     @Value("${app.meeting-link}")
     private String meetingLink;
 
     public BookingService(ConsultationBookingRepository repository,
                           RazorpayService razorpayService,
-                          BookingEmailService emailService) {
+                          BookingEmailService emailService,
+                          NotificationService notificationService) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
+        this.notificationService = notificationService;
     }
 
     /**
@@ -219,7 +222,13 @@ public class BookingService {
         booking.setRazorpayPaymentId(paymentId);
         booking.setMeetingLink(meetingLink);
         booking.setConfirmedAt(LocalDateTime.now());
+
         repository.save(booking);
+
+        notificationService.createBookingConfirmedNotification(booking);
+
+        emailService.sendClientConfirmation(booking);
+        emailService.sendAdminNotification(booking);
     }
 
     /**
@@ -266,5 +275,82 @@ public class BookingService {
 
     public long getUnviewedConfirmedBookingCount() {
         return repository.countByStatusAndViewedFalse(BookingStatus.CONFIRMED);
+    }
+
+    @Transactional
+    public PaymentRecoveryResponse getPaymentRecoveryStatus(String orderId) {
+
+        ConsultationBooking booking = repository
+                .findByRazorpayOrderId(orderId)
+                .orElse(null);
+
+        if (booking == null) {
+            return new PaymentRecoveryResponse(
+                    "NOT_FOUND",
+                    null,
+                    null,
+                    null
+            );
+        }
+
+        // Already confirmed in our database.
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            return new PaymentRecoveryResponse(
+                    "CONFIRMED",
+                    booking.getBookingDate().toString(),
+                    booking.getSlotStartTime().toString(),
+                    booking.getAmountPaidInr()
+            );
+        }
+
+        String razorpayStatus = razorpayService.getOrderStatus(orderId);
+
+        // Razorpay confirms payment was captured
+        if ("paid".equalsIgnoreCase(razorpayStatus)) {
+
+            String paymentId =
+                    razorpayService.getCapturedPaymentId(orderId);
+
+            if (paymentId != null) {
+
+                booking.setStatus(BookingStatus.CONFIRMED);
+                booking.setRazorpayPaymentId(paymentId);
+                booking.setConfirmedAt(LocalDateTime.now());
+                booking.setMeetingLink(meetingLink);
+
+                repository.save(booking);
+
+                // Send confirmation emails
+                try {
+                    emailService.sendClientConfirmation(booking);
+                    emailService.sendAdminNotification(booking);
+                } catch (Exception e) {
+                    // Email failure should not undo payment confirmation
+                    System.out.println("Payment confirmed but email notification failed for booking {}" + booking.getId() + " " + e);
+                }
+
+                return new PaymentRecoveryResponse(
+                        "CONFIRMED",
+                        booking.getBookingDate().toString(),
+                        booking.getSlotStartTime().toString(),
+                        booking.getAmountPaidInr()
+                );
+            }
+
+            // Razorpay says paid but payment record isn't available yet
+            return new PaymentRecoveryResponse(
+                    "PAID",
+                    booking.getBookingDate().toString(),
+                    booking.getSlotStartTime().toString(),
+                    booking.getAmountPaidInr()
+            );
+        }
+
+        return new PaymentRecoveryResponse(
+                "PENDING",
+                booking.getBookingDate().toString(),
+                booking.getSlotStartTime().toString(),
+                booking.getAmountPaidInr()
+        );
     }
 }

@@ -3,7 +3,9 @@ package com.dietitian.service.bookingservice;
 import com.razorpay.Order;
 import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
-import com.razorpay.Utils;
+import com.razorpay.Payment;
+import java.util.List;
+
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
 
@@ -108,5 +110,42 @@ public class RazorpayService {
             bytes[i / 2] = (byte) ((high << 4) + low);
         }
         return bytes;
+    }
+
+    public String getOrderStatus(String orderId) {
+        try {
+            RazorpayClient client = new RazorpayClient(keyId, keySecret);
+
+            Order order = client.orders.fetch(orderId);
+
+            return order.get("status").toString();
+        } catch (Exception e) {
+            throw new RuntimeException(
+                    "Could not retrieve Razorpay order status.",
+                    e
+            );
+        }
+    }
+
+    public String getCapturedPaymentId(String orderId) {
+        try {
+            RazorpayClient client = new RazorpayClient(keyId, keySecret);
+
+            List<Payment> payments = client.orders.fetchPayments(orderId);
+
+            return payments.stream()
+                    .filter(payment -> "captured".equalsIgnoreCase(
+                            payment.get("status").toString()
+                    ))
+                    .map(payment -> payment.get("id").toString())
+                    .findFirst()
+                    .orElse(null);
+
+        } catch (Exception e) {
+            throw new RuntimeException(
+                    "Could not retrieve Razorpay payment for order.",
+                    e
+            );
+        }
     }
 }
