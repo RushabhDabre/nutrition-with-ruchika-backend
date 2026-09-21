@@ -169,23 +169,86 @@ public class BookingService {
             throw new SecurityException("Payment verification failed. Signature mismatch.");
         }
 
-        ConsultationBooking booking = repository.findByRazorpayOrderId(orderId)
+        ConsultationBooking booking = repository.findByRazorpayOrderIdForUpdate(orderId)
                 .orElseThrow(() -> new NoSuchElementException("Booking not found for this order"));
+
+        confirmPaidBooking(booking, paymentId);
+        dispatchPendingConfirmationEmails(booking);
+        return booking;
+    }
+
+    /**
+     * Called by Razorpay webhooks after the payment has been confirmed by
+     * Razorpay. This intentionally does not depend on the browser callback.
+     * Email delivery is handled by the retry scheduler so the webhook can
+     * acknowledge quickly even when SMTP is slow or unavailable.
+     */
+    @Transactional
+    public ConsultationBooking confirmPaidBookingByWebhook(String orderId, String paymentId, long amountPaise) {
+        ConsultationBooking booking = repository.findByRazorpayOrderIdForUpdate(orderId)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found for this order"));
+
+        long expectedPaise = booking.getAmountPaidInr() == null
+                ? 0L
+                : booking.getAmountPaidInr().longValue() * 100L;
+
+        if (expectedPaise > 0L && amountPaise > 0L && expectedPaise != amountPaise) {
+            throw new SecurityException("Webhook amount does not match the consultation amount.");
+        }
+
+        confirmPaidBooking(booking, paymentId);
+        return booking;
+    }
+
+    /**
+     * Shared idempotent confirmation logic for browser verification and
+     * webhook recovery. If the webhook wins the race, the browser callback
+     * simply sees the already-confirmed booking.
+     */
+    @Transactional
+    public void confirmPaidBooking(ConsultationBooking booking, String paymentId) {
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            if (booking.getRazorpayPaymentId() == null ||
+                    booking.getRazorpayPaymentId().equals(paymentId)) {
+                return;
+            }
+            throw new SecurityException("Booking is already confirmed with a different payment ID.");
+        }
 
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setRazorpayPaymentId(paymentId);
         booking.setMeetingLink(meetingLink);
         booking.setConfirmedAt(LocalDateTime.now());
         repository.save(booking);
+    }
 
-        // Payment + booking are already durably saved at this point - email
-        // is best-effort and failures are logged, not thrown, inside the
-        // email service, so a flaky SMTP connection never undoes a
-        // successful, verified payment.
-        emailService.sendClientConfirmation(booking);
-        emailService.sendAdminNotification(booking);
+    /**
+     * Sends any confirmation emails that have not yet been delivered. The
+     * boolean flags are persisted so a failed SMTP attempt can be retried.
+     */
+    @Transactional
+    public void dispatchPendingConfirmationEmails(ConsultationBooking booking) {
+        boolean changed = false;
 
-        return booking;
+        if (!Boolean.TRUE.equals(booking.getClientEmailSent())) {
+            if (emailService.sendClientConfirmation(booking)) {
+                booking.setClientEmailSent(true);
+                booking.setClientEmailSentAt(LocalDateTime.now());
+                changed = true;
+            }
+        }
+
+        if (!Boolean.TRUE.equals(booking.getAdminEmailSent())) {
+            if (emailService.sendAdminNotification(booking)) {
+                booking.setAdminEmailSent(true);
+                booking.setAdminEmailSentAt(LocalDateTime.now());
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            repository.save(booking);
+        }
     }
 
     public List<ConsultationBooking> getConfirmedBookings() {

@@ -145,7 +145,8 @@ public class SecurityConfig {
                         .csrfTokenRepository(csrfTokenRepository())
                         .ignoringRequestMatchers(
                                 "/api/bookings/create-order",
-                                "/api/bookings/verify-payment"
+                                "/api/bookings/verify-payment",
+                                "/api/webhooks/razorpay"
                         )
                 )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
@@ -158,18 +159,10 @@ public class SecurityConfig {
                         )
                 )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/health").permitAll()
-                    .requestMatchers(
-                            "/api/auth/login",
-                            "/api/auth/csrf"
-                    )
-                    .permitAll()
-
-                    .requestMatchers(
-                            "/api/auth/me",
-                            "/api/auth/logout"
-                    )
-                    .authenticated()
+                    .requestMatchers("/health").permitAll()
+                    .requestMatchers("/api/auth/login", "/api/auth/csrf").permitAll()
+                    .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
+                    .requestMatchers("/api/webhooks/razorpay").permitAll()
 
                 // Booking - public read/write (anonymous visitors book without an account)
                 .requestMatchers(HttpMethod.GET, "/api/bookings/availability").permitAll()

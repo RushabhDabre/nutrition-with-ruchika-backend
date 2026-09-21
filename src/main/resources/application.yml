@@ -55,7 +55,9 @@ app:
   admin-password: ${APP_ADMIN_PASSWORD}
   cookie-secure: ${COOKIE_SECURE:false}
   cookie-same-site: ${COOKIE_SAME_SITE:Lax}
+  email-retry-delay-ms: ${EMAIL_RETRY_DELAY_MS:60000}
 
 razorpay:
   key-id: ${RAZORPAY_KEY_ID}
   key-secret: ${RAZORPAY_KEY_SECRET}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET}

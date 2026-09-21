@@ -89,6 +89,18 @@ public class ConsultationBooking {
     // Set once Ruchika converts this lead into a real Client after the call.
     private UUID convertedClientId;
 
+    // ===== Email delivery tracking =====
+    // These flags make confirmation emails retryable if SMTP is temporarily unavailable.
+    // Existing rows are treated as already processed when the columns are added.
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private Boolean clientEmailSent = false;
+
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private Boolean adminEmailSent = false;
+
+    private LocalDateTime clientEmailSentAt;
+    private LocalDateTime adminEmailSentAt;
+
     // ===== Timestamps =====
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();

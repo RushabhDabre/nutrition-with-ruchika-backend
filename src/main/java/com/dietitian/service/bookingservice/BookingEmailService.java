@@ -37,7 +37,7 @@ public class BookingEmailService {
                 + booking.getSlotStartTime().format(TIME_FMT) + " - " + end.format(TIME_FMT);
     }
 
-    public void sendClientConfirmation(ConsultationBooking booking) {
+    public boolean sendClientConfirmation(ConsultationBooking booking) {
         String html = """
             <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:0 auto;color:#1e293b;">
               <div style="background:linear-gradient(135deg,#6366f1 0%%,#ec4899 100%%);padding:32px;border-radius:14px 14px 0 0;text-align:center;">
@@ -66,10 +66,10 @@ public class BookingEmailService {
                 booking.getAmountPaidInr()
         );
 
-        send(booking.getEmail(), "Your Consultation is Confirmed — Nutrition with Ruchika", html);
+        return send(booking.getEmail(), "Your Consultation is Confirmed — Nutrition with Ruchika", html);
     }
 
-    public void sendAdminNotification(ConsultationBooking booking) {
+    public boolean sendAdminNotification(ConsultationBooking booking) {
         String html = """
             <div style="font-family:Arial,sans-serif;max-width:560px;">
               <h2>New Consultation Booking 🔔</h2>
@@ -95,10 +95,10 @@ public class BookingEmailService {
                 formatSlot(booking), booking.getAmountPaidInr(), booking.getRazorpayPaymentId()
         );
 
-        send(adminEmail, "New Booking: " + booking.getName() + " (" + formatSlot(booking) + ")", html);
+        return send(adminEmail, "New Booking: " + booking.getName() + " (" + formatSlot(booking) + ")", html);
     }
 
-    private void send(String to, String subject, String html) {
+    private boolean send(String to, String subject, String html) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -107,10 +107,12 @@ public class BookingEmailService {
             helper.setSubject(subject);
             helper.setText(html, true);
             mailSender.send(message);
+            return true;
         } catch (MessagingException e) {
             // Don't let email failures break the booking flow - payment already
             // succeeded and is saved. Log it so it can be manually followed up.
             System.err.println("Failed to send email to " + to + ": " + e.getMessage());
+            return false;
         }
     }
 }

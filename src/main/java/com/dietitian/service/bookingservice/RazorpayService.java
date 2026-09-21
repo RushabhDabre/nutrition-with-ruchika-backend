@@ -6,6 +6,11 @@ import com.razorpay.RazorpayException;
 import com.razorpay.Utils;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -16,6 +21,9 @@ public class RazorpayService {
 
     @Value("${razorpay.key-secret}")
     private String keySecret;
+
+    @Value("${razorpay.webhook-secret}")
+    private String webhookSecret;
 
     @Value("${app.consultation-fee-inr}")
     private int consultationFeeInr;
@@ -53,13 +61,52 @@ public class RazorpayService {
      */
     public boolean verifySignature(String orderId, String paymentId, String signature) {
         try {
-            JSONObject options = new JSONObject();
-            options.put("razorpay_order_id", orderId);
-            options.put("razorpay_payment_id", paymentId);
-            options.put("razorpay_signature", signature);
-            return Utils.verifyPaymentSignature(options, keySecret);
-        } catch (RazorpayException e) {
+            String payload = orderId + "|" + paymentId;
+            return verifyHmacSha256(payload, signature, keySecret);
+        } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * Verifies Razorpay's webhook signature against the exact raw request body.
+     * Webhooks use a dedicated webhook secret, not the API key secret.
+     */
+    public boolean verifyWebhookSignature(String rawBody, String signature) {
+        try {
+            return verifyHmacSha256(rawBody, signature, webhookSecret);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean verifyHmacSha256(String payload, String expectedSignature, String secret) throws Exception {
+        if (payload == null || expectedSignature == null || secret == null || secret.isBlank()) {
+            return false;
+        }
+
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+
+        byte[] expected = hexToBytes(expectedSignature);
+        return MessageDigest.isEqual(digest, expected);
+    }
+
+    private byte[] hexToBytes(String value) {
+        if (value.length() % 2 != 0) {
+            throw new IllegalArgumentException("Invalid hexadecimal signature.");
+        }
+
+        byte[] bytes = new byte[value.length() / 2];
+        for (int i = 0; i < value.length(); i += 2) {
+            int high = Character.digit(value.charAt(i), 16);
+            int low = Character.digit(value.charAt(i + 1), 16);
+            if (high < 0 || low < 0) {
+                throw new IllegalArgumentException("Invalid hexadecimal signature.");
+            }
+            bytes[i / 2] = (byte) ((high << 4) + low);
+        }
+        return bytes;
     }
 }
