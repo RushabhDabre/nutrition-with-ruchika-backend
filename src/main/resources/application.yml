@@ -11,8 +11,9 @@ spring:
       maximum-pool-size: 5
       # minimum-idle: 1
       connection-timeout: 30000
-      # idle-timeout: 60000
+      idle-timeout: 250000
       validation-timeout: 5000
+      leak-detection-threshold: 0
       max-lifetime: 300000
 
   jpa:
