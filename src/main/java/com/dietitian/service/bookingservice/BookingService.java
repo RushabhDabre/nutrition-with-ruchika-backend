@@ -6,26 +6,35 @@ import com.dietitian.dto.DateAvailability;
 import com.dietitian.dto.SlotAvailability;
 import com.dietitian.dto.PaymentRecoveryResponse;
 
-import com.dietitian.service.notificationservice.NotificationService;
+
 import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
 import com.dietitian.models.bookingmodels.ConsultationBooking;
 import com.dietitian.models.bookingmodels.BookingStatus;
+import com.dietitian.models.bookingmodels.MeetingStatus;
 
 import com.razorpay.Order;
 import com.razorpay.RazorpayException;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class BookingService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
 
     // The bookable day: 9AM to 6PM in 1-hour slots (9 slots total).
     // This is the single source of truth for slot times - the frontend
@@ -35,8 +44,7 @@ public class BookingService {
     private static final List<LocalTime> SLOT_TIMES = List.of(
             LocalTime.of(9, 0), LocalTime.of(10, 0), LocalTime.of(11, 0),
             LocalTime.of(12, 0), LocalTime.of(13, 0), LocalTime.of(14, 0),
-            LocalTime.of(15, 0), LocalTime.of(16, 0), LocalTime.of(17, 0)
-    );
+            LocalTime.of(15, 0), LocalTime.of(16, 0), LocalTime.of(17, 0));
 
     // How long a PENDING (unpaid) booking holds its slot before it's
     // treated as abandoned and the slot opens back up. Covers someone who
@@ -48,19 +56,25 @@ public class BookingService {
     private final ConsultationBookingRepository repository;
     private final RazorpayService razorpayService;
     private final BookingEmailService emailService;
-    private final NotificationService notificationService;
+    
+    private final TransactionTemplate transactionTemplate;
 
     @Value("${app.meeting-link}")
     private String meetingLink;
 
+    @Value("${app.time-zone:Asia/Kolkata}")
+    private String appTimeZone;
+
     public BookingService(ConsultationBookingRepository repository,
-                          RazorpayService razorpayService,
-                          BookingEmailService emailService,
-                          NotificationService notificationService) {
+            RazorpayService razorpayService,
+            BookingEmailService emailService,
+            
+            PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
-        this.notificationService = notificationService;
+        
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -68,65 +82,72 @@ public class BookingService {
      * or not. Used by the frontend to render the slot picker.
      */
     public List<SlotAvailability> getAvailableSlots(LocalDate date) {
-        LocalDateTime pendingCutoff = LocalDateTime.now().minusMinutes(PENDING_HOLD_MINUTES);
+        ZonedDateTime now = zonedNow();
+        LocalDateTime pendingCutoff = now.toLocalDateTime().minusMinutes(PENDING_HOLD_MINUTES);
         List<ConsultationBooking> active = repository.findActiveBookingsForDate(date, pendingCutoff);
         Set<LocalTime> takenTimes = active.stream()
                 .map(ConsultationBooking::getSlotStartTime)
                 .collect(Collectors.toSet());
 
-        return SLOT_TIMES.stream()
-                .map(t -> new SlotAvailability(t, t.format(LABEL_FMT), !takenTimes.contains(t)))
-                .collect(Collectors.toList());
+        return buildAvailability(date, takenTimes, now);
     }
 
     /**
-     * Same as getAvailableSlots but for a range of upcoming days - powers
-     * a tabbed date-picker UI showing several days at once instead of one
-     * date at a time.
+     * Returns availability for a range using one database query instead of
+     * one query per date. This keeps the public date picker cheap as the
+     * visible booking window grows.
      */
     public List<DateAvailability> getAvailabilityRange(int days) {
-        LocalDate start = LocalDate.now();
-        List<DateAvailability> result = new ArrayList<>();
+        LocalDate start = currentDate();
+        LocalDate end = start.plusDays(days - 1L);
+        ZonedDateTime now = zonedNow();
+        LocalDateTime pendingCutoff = now.toLocalDateTime().minusMinutes(PENDING_HOLD_MINUTES);
+
+        List<ConsultationBooking> active = repository.findActiveBookingsForDateRange(
+                start, end, pendingCutoff);
+
+        Map<LocalDate, Set<LocalTime>> takenByDate = active.stream()
+                .collect(Collectors.groupingBy(
+                        ConsultationBooking::getBookingDate,
+                        Collectors.mapping(
+                                ConsultationBooking::getSlotStartTime,
+                                Collectors.toSet())));
+
+        List<DateAvailability> result = new ArrayList<>(days);
         for (int i = 0; i < days; i++) {
             LocalDate date = start.plusDays(i);
-            result.add(new DateAvailability(date, getAvailableSlots(date)));
+            result.add(new DateAvailability(
+                    date,
+                    buildAvailability(date, takenByDate.getOrDefault(date, Collections.emptySet()), now)));
         }
         return result;
     }
 
     /**
-     * Step 1: client submits the intake form. We validate the requested
-     * slot is still free, create a Razorpay order, and save a PENDING
-     * booking row keyed by that order id. Nothing is confirmed yet - that
-     * only happens once payment is verified.
-     *
-     * NOTE on concurrency: this is a check-then-act pattern (check slot is
-     * free, then insert) without a DB-level unique constraint backing it,
-     * so it's not perfectly race-proof under high concurrent load - two
-     * requests for the exact same slot within milliseconds of each other
-     * could theoretically both pass the check. For a single dietitian's
-     * booking volume this is a non-issue in practice; if this ever needs
-     * to be bulletproof (e.g. many staff/dietitians on the platform), add
-     * a DB unique constraint on (booking_date, slot_start_time) scoped to
-     * active statuses.
+     * Step 1: reserve the requested slot in a short DB transaction, then
+     * create the Razorpay order outside that transaction. A PostgreSQL
+     * transaction-scoped advisory lock serializes requests for the same
+     * exact date/time slot, eliminating the check-then-insert race without
+     * holding a DB connection while waiting on Razorpay.
      */
-    @Transactional
     public CreateOrderResponse createOrder(BookingIntakeRequest request) {
         if (!SLOT_TIMES.contains(request.getSlotStartTime())) {
             throw new IllegalArgumentException("Invalid time slot selected.");
         }
-        if (request.getBookingDate().isBefore(LocalDate.now())) {
+
+        ZonedDateTime now = zonedNow();
+        LocalDate bookingDate = request.getBookingDate();
+        LocalTime slotStartTime = request.getSlotStartTime();
+
+        if (bookingDate.isBefore(now.toLocalDate())) {
             throw new IllegalArgumentException("Booking date cannot be in the past.");
         }
 
-        LocalDateTime pendingCutoff = LocalDateTime.now().minusMinutes(PENDING_HOLD_MINUTES);
-        List<ConsultationBooking> existing = repository.findActiveBookingsForSlot(
-                request.getBookingDate(), request.getSlotStartTime(), pendingCutoff);
-        if (!existing.isEmpty()) {
-            throw new IllegalStateException("This slot has just been booked by someone else. Please choose another.");
+        if (bookingDate.equals(now.toLocalDate()) && !slotStartTime.isAfter(now.toLocalTime())) {
+            throw new IllegalArgumentException("This time slot has already started. Please choose another slot.");
         }
 
-        ConsultationBooking booking = new ConsultationBooking();
+        final ConsultationBooking booking = new ConsultationBooking();
         booking.setName(request.getName());
         booking.setAge(request.getAge());
         booking.setGender(request.getGender());
@@ -138,23 +159,64 @@ public class BookingService {
         booking.setCity(request.getCity());
         booking.setDietType(request.getDietType());
         booking.setMedication(request.getMedication());
-        booking.setBookingDate(request.getBookingDate());
-        booking.setSlotStartTime(request.getSlotStartTime());
+        booking.setBookingDate(bookingDate);
+        booking.setSlotStartTime(slotStartTime);
         booking.setAmountPaidInr(razorpayService.getConsultationFeeInr());
         booking.setStatus(BookingStatus.PENDING);
+        booking.setMeetingStatus(MeetingStatus.NOT_STARTED);
+
+        String slotLockKey = bookingDate + ":" + slotStartTime;
+
+        transactionTemplate.execute(status -> {
+            repository.acquireSlotLock(slotLockKey);
+
+            LocalDateTime pendingCutoff = zonedNow()
+                    .toLocalDateTime()
+                    .minusMinutes(PENDING_HOLD_MINUTES);
+
+            List<ConsultationBooking> existing = repository.findActiveBookingsForSlot(
+                    bookingDate, slotStartTime, pendingCutoff);
+
+            if (!existing.isEmpty()) {
+                throw new IllegalStateException(
+                        "This slot has just been booked by someone else. Please choose another.");
+            }
+
+            repository.save(booking);
+            return null;
+        });
 
         try {
-            Order order = razorpayService.createOrder("consult_" + System.currentTimeMillis());
-            booking.setRazorpayOrderId(order.get("id"));
-            repository.save(booking);
+            Order order = razorpayService.createOrder("consult_" + booking.getId());
+            String orderId = order.get("id");
+
+            transactionTemplate.executeWithoutResult(status -> {
+                ConsultationBooking persisted = repository.findById(booking.getId())
+                        .orElseThrow(() -> new NoSuchElementException("Booking reservation could not be found"));
+                persisted.setRazorpayOrderId(orderId);
+                repository.save(persisted);
+            });
 
             return new CreateOrderResponse(
-                    order.get("id"),
+                    orderId,
                     Long.parseLong(order.get("amount").toString()),
                     order.get("currency"),
-                    razorpayService.getKeyId()
-            );
+                    razorpayService.getKeyId());
         } catch (RazorpayException e) {
+            transactionTemplate.executeWithoutResult(
+                    status -> repository.findById(booking.getId()).ifPresent(existing -> {
+                        if (existing.getStatus() == BookingStatus.PENDING) {
+                            existing.setStatus(BookingStatus.CANCELLED);
+                            repository.save(existing);
+                        }
+                    }));
+
+            log.error(
+                    "Failed to create Razorpay order bookingId={} date={} slot={}",
+                    booking.getId(),
+                    booking.getBookingDate(),
+                    booking.getSlotStartTime(),
+                    e);
             throw new RuntimeException("Could not create payment order. Please try again.", e);
         }
     }
@@ -163,22 +225,21 @@ public class BookingService {
      * Step 2: called after the Razorpay checkout popup completes. We
      * independently verify the signature server-side - this is what
      * actually proves the payment is real. Only then do we mark the
-     * booking confirmed and fire off both emails.
+     * booking confirmed; confirmation emails are handled separately by
+     * the retry scheduler so SMTP cannot hold the payment transaction.
      */
-    @Transactional
     public ConsultationBooking verifyPayment(String orderId, String paymentId, String signature) {
+        log.info("Payment verification requested. orderId={}, paymentId={}", orderId, paymentId);
+
         boolean valid = razorpayService.verifySignature(orderId, paymentId, signature);
+
         if (!valid) {
+            log.warn("Payment signature verification failed orderId={} paymentId={}", orderId, paymentId);
             throw new SecurityException("Payment verification failed. Signature mismatch.");
         }
 
-        ConsultationBooking booking = repository.findByRazorpayOrderIdForUpdate(orderId)
-                .orElseThrow(() -> new NoSuchElementException("Booking not found for this order"));
-
-        confirmPaidBooking(booking, paymentId);
-        dispatchPendingConfirmationEmails(booking);
-        return booking;
-    }
+        return confirmPaymentAtomically(orderId, paymentId, null);
+    };
 
     /**
      * Called by Razorpay webhooks after the payment has been confirmed by
@@ -186,9 +247,8 @@ public class BookingService {
      * Email delivery is handled by the retry scheduler so the webhook can
      * acknowledge quickly even when SMTP is slow or unavailable.
      */
-    @Transactional
     public ConsultationBooking confirmPaidBookingByWebhook(String orderId, String paymentId, long amountPaise) {
-        ConsultationBooking booking = repository.findByRazorpayOrderIdForUpdate(orderId)
+        ConsultationBooking booking = repository.findByRazorpayOrderId(orderId)
                 .orElseThrow(() -> new NoSuchElementException("Booking not found for this order"));
 
         long expectedPaise = booking.getAmountPaidInr() == null
@@ -199,8 +259,7 @@ public class BookingService {
             throw new SecurityException("Webhook amount does not match the consultation amount.");
         }
 
-        confirmPaidBooking(booking, paymentId);
-        return booking;
+        return confirmPaymentAtomically(orderId, paymentId, amountPaise);
     }
 
     /**
@@ -208,60 +267,102 @@ public class BookingService {
      * webhook recovery. If the webhook wins the race, the browser callback
      * simply sees the already-confirmed booking.
      */
-    @Transactional
-    public void confirmPaidBooking(ConsultationBooking booking, String paymentId) {
-        if (booking.getStatus() == BookingStatus.CONFIRMED) {
-            if (booking.getRazorpayPaymentId() == null ||
-                    booking.getRazorpayPaymentId().equals(paymentId)) {
-                return;
-            }
-            throw new SecurityException("Booking is already confirmed with a different payment ID.");
-        }
+    // public void confirmPaidBooking(ConsultationBooking booking, String paymentId)
+    // {
+    // if (booking.getStatus() == BookingStatus.CONFIRMED) {
+    // if (booking.getRazorpayPaymentId() == null ||
+    // booking.getRazorpayPaymentId().equals(paymentId)) {
+    // return;
+    // }
+    // throw new SecurityException("Booking is already confirmed with a different
+    // payment ID.");
+    // }
 
-        booking.setStatus(BookingStatus.CONFIRMED);
-        booking.setRazorpayPaymentId(paymentId);
-        booking.setMeetingLink(meetingLink);
-        booking.setConfirmedAt(LocalDateTime.now());
+    // booking.setStatus(BookingStatus.CONFIRMED);
+    // booking.setRazorpayPaymentId(paymentId);
+    // booking.setMeetingLink(meetingLink);
+    // booking.setMeetingStatus(MeetingStatus.NOT_STARTED);
+    // booking.setConfirmedAt(zonedNow().toLocalDateTime());
 
-        repository.save(booking);
+    // repository.save(booking);
 
-        notificationService.createBookingConfirmedNotification(booking);
+    // log.info(
+    // "Booking confirmed bookingId={} orderId={} paymentId={}",
+    // booking.getId(),
+    // booking.getRazorpayOrderId(),
+    // paymentId);
 
-        emailService.sendClientConfirmation(booking);
-        emailService.sendAdminNotification(booking);
-    }
+    // notificationService.createBookingConfirmedNotification(booking);
+    // }
 
     /**
      * Sends any confirmation emails that have not yet been delivered. The
      * boolean flags are persisted so a failed SMTP attempt can be retried.
      */
-    @Transactional
     public void dispatchPendingConfirmationEmails(ConsultationBooking booking) {
-        boolean changed = false;
+        if (booking == null || booking.getId() == null) {
+            return;
+        }
 
         if (!Boolean.TRUE.equals(booking.getClientEmailSent())) {
-            if (emailService.sendClientConfirmation(booking)) {
-                booking.setClientEmailSent(true);
-                booking.setClientEmailSentAt(LocalDateTime.now());
-                changed = true;
+            boolean sent = emailService.sendClientConfirmation(booking);
+
+            if (sent) {
+                transactionTemplate.executeWithoutResult(
+                        status -> repository.markClientEmailSentIfPending(
+                                booking.getId(),
+                                zonedNow().toLocalDateTime()));
             }
         }
 
         if (!Boolean.TRUE.equals(booking.getAdminEmailSent())) {
-            if (emailService.sendAdminNotification(booking)) {
-                booking.setAdminEmailSent(true);
-                booking.setAdminEmailSentAt(LocalDateTime.now());
-                changed = true;
-            }
-        }
+            boolean sent = emailService.sendAdminNotification(booking);
 
-        if (changed) {
-            repository.save(booking);
+            if (sent) {
+                transactionTemplate.executeWithoutResult(
+                        status -> repository.markAdminEmailSentIfPending(
+                                booking.getId(),
+                                zonedNow().toLocalDateTime()));
+            }
         }
     }
 
     public List<ConsultationBooking> getConfirmedBookings() {
-        return repository.findByStatusOrderByConfirmedAtDesc(BookingStatus.CONFIRMED);
+        List<ConsultationBooking> bookings = repository.findByStatusOrderByConfirmedAtDesc(BookingStatus.CONFIRMED);
+        syncMeetingStatuses(bookings);
+        return bookings;
+    }
+
+    @Transactional
+    public ConsultationBooking updateMeetingStatus(UUID id, MeetingStatus requestedStatus) {
+        if (requestedStatus != MeetingStatus.MEETING_COMPLETED) {
+            throw new IllegalArgumentException("Only Meeting Completed can be selected manually.");
+        }
+
+        ConsultationBooking booking = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found"));
+
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new IllegalStateException("Only confirmed bookings can have a meeting status.");
+        }
+
+        ZonedDateTime now = zonedNow();
+        ZonedDateTime appointmentStart = ZonedDateTime.of(
+                booking.getBookingDate(),
+                booking.getSlotStartTime(),
+                now.getZone());
+
+        if (now.isBefore(appointmentStart)) {
+            throw new IllegalStateException("Meeting cannot be completed before the scheduled start time.");
+        }
+
+        if (booking.getMeetingStatus() != MeetingStatus.MEETING_COMPLETED) {
+            booking.setMeetingStatus(MeetingStatus.MEETING_COMPLETED);
+            booking.setMeetingCompletedAt(now.toLocalDateTime());
+            repository.save(booking);
+        }
+
+        return booking;
     }
 
     @Transactional
@@ -277,80 +378,160 @@ public class BookingService {
         return repository.countByStatusAndViewedFalse(BookingStatus.CONFIRMED);
     }
 
-    @Transactional
     public PaymentRecoveryResponse getPaymentRecoveryStatus(String orderId) {
-
-        ConsultationBooking booking = repository
-                .findByRazorpayOrderId(orderId)
-                .orElse(null);
+        ConsultationBooking booking = repository.findByRazorpayOrderId(orderId).orElse(null);
 
         if (booking == null) {
-            return new PaymentRecoveryResponse(
-                    "NOT_FOUND",
-                    null,
-                    null,
-                    null
-            );
+            return new PaymentRecoveryResponse("NOT_FOUND", null, null, null);
         }
 
         // Already confirmed in our database.
         if (booking.getStatus() == BookingStatus.CONFIRMED) {
-            return new PaymentRecoveryResponse(
-                    "CONFIRMED",
-                    booking.getBookingDate().toString(),
-                    booking.getSlotStartTime().toString(),
-                    booking.getAmountPaidInr()
-            );
+            return toRecoveryResponse(booking, "CONFIRMED");
         }
 
+        // These are external Razorpay calls and must stay outside any DB
+        // transaction so a slow provider response cannot consume a Hikari
+        // connection while we wait.
         String razorpayStatus = razorpayService.getOrderStatus(orderId);
 
-        // Razorpay confirms payment was captured
-        if ("paid".equalsIgnoreCase(razorpayStatus)) {
-
-            String paymentId =
-                    razorpayService.getCapturedPaymentId(orderId);
-
-            if (paymentId != null) {
-
-                booking.setStatus(BookingStatus.CONFIRMED);
-                booking.setRazorpayPaymentId(paymentId);
-                booking.setConfirmedAt(LocalDateTime.now());
-                booking.setMeetingLink(meetingLink);
-
-                repository.save(booking);
-
-                // Send confirmation emails
-                try {
-                    emailService.sendClientConfirmation(booking);
-                    emailService.sendAdminNotification(booking);
-                } catch (Exception e) {
-                    // Email failure should not undo payment confirmation
-                    System.out.println("Payment confirmed but email notification failed for booking {}" + booking.getId() + " " + e);
-                }
-
-                return new PaymentRecoveryResponse(
-                        "CONFIRMED",
-                        booking.getBookingDate().toString(),
-                        booking.getSlotStartTime().toString(),
-                        booking.getAmountPaidInr()
-                );
-            }
-
-            // Razorpay says paid but payment record isn't available yet
-            return new PaymentRecoveryResponse(
-                    "PAID",
-                    booking.getBookingDate().toString(),
-                    booking.getSlotStartTime().toString(),
-                    booking.getAmountPaidInr()
-            );
+        // Razorpay order no longer exists.
+        if (razorpayStatus == null) {
+            return new PaymentRecoveryResponse("NOT_FOUND", null, null, null);
         }
 
+        if ("paid".equalsIgnoreCase(razorpayStatus)) {
+            String paymentId = razorpayService.getCapturedPaymentId(orderId);
+
+            if (paymentId != null) {
+                ConsultationBooking confirmed = confirmPaymentAtomically(orderId, paymentId, null);
+                return toRecoveryResponse(confirmed, "CONFIRMED");
+            }
+
+            // Razorpay says paid but the captured payment record is not
+            // available yet. The caller may retry later without paying again.
+            return toRecoveryResponse(booking, "PAID");
+        }
+
+        return toRecoveryResponse(booking, "PENDING");
+    }
+
+    private List<SlotAvailability> buildAvailability(
+            LocalDate date,
+            Set<LocalTime> takenTimes,
+            ZonedDateTime now) {
+        return SLOT_TIMES.stream()
+                .map(t -> {
+                    boolean past = date.isBefore(now.toLocalDate())
+                            || (date.equals(now.toLocalDate()) && !t.isAfter(now.toLocalTime()));
+                    boolean available = !past && !takenTimes.contains(t);
+                    return new SlotAvailability(t, t.format(LABEL_FMT), available);
+                })
+                .collect(Collectors.toList());
+    }
+
+    private void syncMeetingStatuses(List<ConsultationBooking> bookings) {
+        ZonedDateTime now = zonedNow();
+        for (ConsultationBooking booking : bookings) {
+            if (booking.getMeetingStatus() == MeetingStatus.MEETING_COMPLETED) {
+                continue;
+            }
+
+            ZonedDateTime appointmentStart = ZonedDateTime.of(
+                    booking.getBookingDate(),
+                    booking.getSlotStartTime(),
+                    now.getZone());
+
+            MeetingStatus effective = now.isBefore(appointmentStart)
+                    ? MeetingStatus.NOT_STARTED
+                    : MeetingStatus.MEETING_PENDING;
+
+            if (booking.getMeetingStatus() != effective) {
+                // This is an effective/display status only. We intentionally
+                // do not persist MEETING_PENDING on every dashboard refresh.
+                // The only user action that changes the stored lifecycle state
+                // is selecting Meeting Completed.
+                booking.setMeetingStatus(effective);
+            }
+        }
+    }
+
+    private ZonedDateTime zonedNow() {
+        return ZonedDateTime.now(ZoneId.of(appTimeZone));
+    }
+
+    private LocalDate currentDate() {
+        return zonedNow().toLocalDate();
+    }
+
+    private PaymentRecoveryResponse toRecoveryResponse(ConsultationBooking booking, String status) {
         return new PaymentRecoveryResponse(
-                "PENDING",
+                status,
                 booking.getBookingDate().toString(),
                 booking.getSlotStartTime().toString(),
-                booking.getAmountPaidInr()
-        );
+                booking.getAmountPaidInr());
     }
+
+    private ConsultationBooking confirmPaymentAtomically(String orderId, String paymentId, Long amountPaise) {
+        return transactionTemplate.execute(status -> {
+            ConsultationBooking booking = repository.findByRazorpayOrderId(orderId)
+                    .orElseThrow(() -> new java.util.NoSuchElementException("Booking not found for this order"));
+
+            if (amountPaise != null) {
+                long expectedPaise = booking.getAmountPaidInr() == null
+                        ? 0L
+                        : booking.getAmountPaidInr().longValue() * 100L;
+                if (expectedPaise > 0L && amountPaise > 0L && expectedPaise != amountPaise) {
+                    throw new SecurityException("Webhook amount does not match the consultation amount.");
+                }
+            }
+
+            if (booking.getStatus() == BookingStatus.CONFIRMED) {
+                validateAlreadyConfirmedPayment(booking, paymentId);
+                return booking;
+            }
+
+            if (booking.getStatus() != BookingStatus.PENDING) {
+                throw new IllegalStateException("This booking is no longer available for payment confirmation.");
+            }
+
+            LocalDateTime confirmedAt = zonedNow().toLocalDateTime();
+            int updated = repository.confirmPaymentIfPending(
+                    orderId, paymentId, meetingLink, MeetingStatus.NOT_STARTED,
+                    confirmedAt, BookingStatus.PENDING, BookingStatus.CONFIRMED);
+
+            if (updated == 0) {
+                ConsultationBooking current = repository.findByRazorpayOrderId(orderId)
+                        .orElseThrow(() -> new java.util.NoSuchElementException("Booking not found for this order"));
+                validateAlreadyConfirmedPayment(current, paymentId);
+                return current;
+            }
+
+            return repository.findByRazorpayOrderId(orderId)
+                    .orElseThrow(() -> new java.util.NoSuchElementException("Booking not found after confirmation"));
+        });
+    }
+
+    private void validateAlreadyConfirmedPayment(ConsultationBooking booking, String paymentId) {
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new IllegalStateException("Booking is not confirmed.");
+        }
+
+        String existingPaymentId = booking.getRazorpayPaymentId();
+
+        if (existingPaymentId == null || existingPaymentId.equals(paymentId)) {
+            return;
+        }
+
+        log.error(
+                "Payment ID mismatch for already confirmed booking. " +
+                        "bookingId={} orderId={} existingPaymentId={} receivedPaymentId={}",
+                booking.getId(),
+                booking.getRazorpayOrderId(),
+                existingPaymentId,
+                paymentId);
+
+        throw new SecurityException("Booking is already confirmed with a different payment.");
+}
+
 }

@@ -1,42 +1,36 @@
 package com.dietitian.service.webhookservice;
 
-import com.dietitian.models.bookingmodels.BookingStatus;
-import com.dietitian.models.bookingmodels.ConsultationBooking;
 import com.dietitian.models.webhookmodels.RazorpayWebhookEvent;
-import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
 import com.dietitian.repository.webhookrepository.RazorpayWebhookEventRepository;
 import com.dietitian.service.bookingservice.BookingService;
 import com.dietitian.service.bookingservice.RazorpayService;
+import com.dietitian.service.consultationservice.ConsultationPlanService;
 import org.json.JSONObject;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.NoSuchElementException;
 
 @Service
 public class RazorpayWebhookService {
 
     private final RazorpayService razorpayService;
-    private final ConsultationBookingRepository bookingRepository;
     private final RazorpayWebhookEventRepository webhookEventRepository;
     private final BookingService bookingService;
+    private final ConsultationPlanService consultationPlanService;
 
     public RazorpayWebhookService(
             RazorpayService razorpayService,
-            ConsultationBookingRepository bookingRepository,
             RazorpayWebhookEventRepository webhookEventRepository,
-            BookingService bookingService) {
+            BookingService bookingService,
+            ConsultationPlanService consultationPlanService) {
         this.razorpayService = razorpayService;
-        this.bookingRepository = bookingRepository;
         this.webhookEventRepository = webhookEventRepository;
         this.bookingService = bookingService;
+        this.consultationPlanService = consultationPlanService;
     }
 
     /**
      * Handles Razorpay webhook delivery. The raw request body must be used
      * for signature verification; do not parse and re-serialize it first.
      */
-    @Transactional
     public void handle(String rawBody, String signature, String eventId) {
         if (rawBody == null || rawBody.isBlank()) {
             throw new IllegalArgumentException("Webhook body is empty.");
@@ -67,8 +61,10 @@ public class RazorpayWebhookService {
         webhookEventRepository.save(event);
 
         switch (eventType) {
-            case "order.paid" -> handleOrderPaid(payload);
             case "payment.captured" -> handlePaymentCaptured(payload);
+            case "payment_link.paid" -> handlePaymentLinkPaid(payload);
+            case "payment_link.expired" -> handlePaymentLinkState(payload, com.dietitian.models.consultationmodels.PaymentLinkStatus.EXPIRED);
+            case "payment_link.cancelled" -> handlePaymentLinkState(payload, com.dietitian.models.consultationmodels.PaymentLinkStatus.CANCELLED);
             default -> {
                 // Ignore unrelated webhook events, but mark them processed so
                 // Razorpay does not keep retrying events we intentionally don't use.
@@ -77,35 +73,6 @@ public class RazorpayWebhookService {
 
         event.setProcessedAt(java.time.LocalDateTime.now());
         webhookEventRepository.save(event);
-    }
-
-    private void handleOrderPaid(JSONObject payload) {
-        JSONObject eventPayload = payload.optJSONObject("payload");
-        JSONObject order = eventPayload == null ? null : eventPayload
-                .optJSONObject("order")
-                .optJSONObject("entity");
-        JSONObject payment = eventPayload == null ? null : eventPayload
-                .optJSONObject("payment")
-                .optJSONObject("entity");
-
-        if (order == null || payment == null) {
-            throw new IllegalArgumentException("order.paid payload is missing order/payment data.");
-        }
-
-        String orderId = order.optString("id", "");
-        String paymentId = payment.optString("id", "");
-        String orderStatus = order.optString("status", "");
-        String paymentStatus = payment.optString("status", "");
-        long amountPaise = order.optLong("amount_paid", 0L);
-        if (amountPaise <= 0L) {
-            amountPaise = order.optLong("amount", 0L);
-        }
-
-        if (!"paid".equalsIgnoreCase(orderStatus) || !"captured".equalsIgnoreCase(paymentStatus)) {
-            throw new IllegalArgumentException("Webhook payment is not in a captured/paid state.");
-        }
-
-        confirmFromWebhook(orderId, paymentId, amountPaise);
     }
 
     private void handlePaymentCaptured(JSONObject payload) {
@@ -130,34 +97,71 @@ public class RazorpayWebhookService {
         confirmFromWebhook(orderId, paymentId, amountPaise);
     }
 
+
+    private void handlePaymentLinkState(JSONObject payload, com.dietitian.models.consultationmodels.PaymentLinkStatus status) {
+        JSONObject eventPayload = payload.optJSONObject("payload");
+        JSONObject paymentLink = eventPayload == null ? null : eventPayload
+                .optJSONObject("payment_link")
+                .optJSONObject("entity");
+
+        if (paymentLink == null) {
+            throw new IllegalArgumentException("Payment link webhook is missing payment link data.");
+        }
+
+        String paymentLinkId = paymentLink.optString("id", "");
+        if (paymentLinkId.isBlank()) {
+            throw new IllegalArgumentException("Payment link webhook is missing payment link ID.");
+        }
+
+        consultationPlanService.markPaymentLinkStatus(paymentLinkId, status);
+    }
+
+    private void handlePaymentLinkPaid(JSONObject payload) {
+        JSONObject eventPayload = payload.optJSONObject("payload");
+        JSONObject paymentLink = eventPayload == null ? null : eventPayload
+                .optJSONObject("payment_link")
+                .optJSONObject("entity");
+
+        if (paymentLink == null) {
+            throw new IllegalArgumentException("payment_link.paid payload is missing payment link data.");
+        }
+
+        String paymentLinkId = paymentLink.optString("id", "");
+        String linkStatus = paymentLink.optString("status", "");
+        long amountPaise = paymentLink.optLong("amount_paid", 0L);
+
+        if (paymentLinkId.isBlank()) {
+            throw new IllegalArgumentException("Payment link webhook is missing payment link ID.");
+        }
+
+        if (!"paid".equalsIgnoreCase(linkStatus)) {
+            return;
+        }
+
+        JSONObject payment = eventPayload == null ? null : eventPayload
+                .optJSONObject("payment")
+                .optJSONObject("entity");
+        String paymentId = payment == null ? "" : payment.optString("id", "");
+        if (paymentId.isBlank()) {
+            paymentId = null;
+        }
+        if (amountPaise <= 0L && payment != null) {
+            amountPaise = payment.optLong("amount", 0L);
+        }
+
+        consultationPlanService.markPaymentLinkPaid(paymentLinkId, paymentId, amountPaise);
+    }
+
     private void confirmFromWebhook(String orderId, String paymentId, long amountPaise) {
         if (orderId.isBlank() || paymentId.isBlank()) {
             throw new IllegalArgumentException("Webhook is missing Razorpay order/payment ID.");
         }
 
-        ConsultationBooking booking = bookingRepository.findByRazorpayOrderId(orderId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        "No consultation booking found for Razorpay order " + orderId));
-
-        long expectedPaise = booking.getAmountPaidInr() == null
-                ? 0L
-                : booking.getAmountPaidInr().longValue() * 100L;
-
-        if (expectedPaise > 0L && amountPaise > 0L && expectedPaise != amountPaise) {
-            throw new SecurityException("Webhook amount does not match the consultation amount.");
+        try {
+            bookingService.confirmPaidBookingByWebhook(orderId, paymentId, amountPaise);
+        } catch (Exception e) {
+            // If it's already confirmed or not found, just log and ignore to let the webhook return 200 OK
+            System.err.println("Ignored webhook confirmation error for order " + orderId + ": " + e.getMessage());
         }
-
-        if (booking.getStatus() == BookingStatus.CONFIRMED) {
-            // Browser verify-payment may already have won the race. This is
-            // intentionally idempotent.
-            if (booking.getRazorpayPaymentId() == null ||
-                    booking.getRazorpayPaymentId().equals(paymentId)) {
-                bookingService.dispatchPendingConfirmationEmails(booking);
-                return;
-            }
-            throw new SecurityException("Booking is already confirmed with a different payment ID.");
-        }
-
-        bookingService.confirmPaidBookingByWebhook(orderId, paymentId, amountPaise);
-    }
+}
 }

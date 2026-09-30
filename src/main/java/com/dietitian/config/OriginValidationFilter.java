@@ -5,10 +5,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.net.URI;
 
 /**
  * Checks Origin/Referer against the frontend URL for the two public
@@ -30,7 +32,7 @@ public class OriginValidationFilter extends OncePerRequestFilter {
     };
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+    protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull FilterChain filterChain)
             throws ServletException, IOException {
 
         String path = request.getRequestURI();
@@ -45,8 +47,8 @@ public class OriginValidationFilter extends OncePerRequestFilter {
         if (isProtected) {
             String origin = request.getHeader("Origin");
             String referer = request.getHeader("Referer");
-            boolean originOk = origin != null && origin.startsWith(frontendUrl);
-            boolean refererOk = referer != null && referer.startsWith(frontendUrl);
+            boolean originOk = isAllowedFrontendLocation(origin);
+            boolean refererOk = isAllowedFrontendLocation(referer);
 
             if (!originOk && !refererOk) {
                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);
@@ -58,4 +60,32 @@ public class OriginValidationFilter extends OncePerRequestFilter {
 
         filterChain.doFilter(request, response);
     }
+    
+    private boolean isAllowedFrontendLocation(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+
+        try {
+            URI expected = URI.create(frontendUrl);
+            URI actual = URI.create(value);
+
+            if (!expected.getScheme().equalsIgnoreCase(actual.getScheme())
+                    || !expected.getHost().equalsIgnoreCase(actual.getHost())) {
+                return false;
+            }
+
+            return effectivePort(expected) == effectivePort(actual);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private int effectivePort(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
 }

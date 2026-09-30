@@ -2,6 +2,8 @@ package com.dietitian.service.bookingservice;
 
 import com.dietitian.models.bookingmodels.ConsultationBooking;
 import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -14,6 +16,8 @@ import java.util.List;
  */
 @Component
 public class BookingEmailRetryScheduler {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingEmailRetryScheduler.class);
 
     private final ConsultationBookingRepository repository;
     private final BookingService bookingService;
@@ -32,8 +36,7 @@ public class BookingEmailRetryScheduler {
             try {
                 bookingService.dispatchPendingConfirmationEmails(booking);
             } catch (Exception ex) {
-                // One bad email must not prevent retries for the remaining bookings.
-                System.err.println("Failed email retry for booking " + booking.getId() + ": " + ex.getMessage());
+                log.error("Failed email retry bookingId={}", booking.getId(), ex);
             }
         }
     }

@@ -6,8 +6,11 @@ import com.razorpay.RazorpayException;
 import com.razorpay.Payment;
 import java.util.List;
 
+import lombok.Getter;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -18,6 +21,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class RazorpayService {
 
+    private static final Logger log = LoggerFactory.getLogger(RazorpayService.class);
+
+    @Getter
     @Value("${razorpay.key-id}")
     private String keyId;
 
@@ -27,6 +33,7 @@ public class RazorpayService {
     @Value("${razorpay.webhook-secret}")
     private String webhookSecret;
 
+    @Getter
     @Value("${app.consultation-fee-inr}")
     private int consultationFeeInr;
 
@@ -66,6 +73,11 @@ public class RazorpayService {
             String payload = orderId + "|" + paymentId;
             return verifyHmacSha256(payload, signature, keySecret);
         } catch (Exception e) {
+            log.warn(
+                    "Payment signature verification error orderId={} paymentId={}",
+                    orderId,
+                    paymentId,
+                    e);
             return false;
         }
     }
@@ -115,15 +127,18 @@ public class RazorpayService {
     public String getOrderStatus(String orderId) {
         try {
             RazorpayClient client = new RazorpayClient(keyId, keySecret);
-
             Order order = client.orders.fetch(orderId);
+            return order.get("status");
+        } catch (RazorpayException e) {
+            String message = e.getMessage();
 
-            return order.get("status").toString();
-        } catch (Exception e) {
-            throw new RuntimeException(
-                    "Could not retrieve Razorpay order status.",
-                    e
-            );
+            if (message != null && message.contains("The id provided does not exist")) {
+                log.warn("Razorpay order not found during recovery. orderId={}", orderId);
+                return null;
+            }
+
+            log.error("Could not retrieve Razorpay order status. orderId={}", orderId, e);
+            throw new RuntimeException("Could not retrieve payment status.");
         }
     }
 
@@ -135,17 +150,16 @@ public class RazorpayService {
 
             return payments.stream()
                     .filter(payment -> "captured".equalsIgnoreCase(
-                            payment.get("status").toString()
-                    ))
+                            payment.get("status").toString()))
                     .map(payment -> payment.get("id").toString())
                     .findFirst()
                     .orElse(null);
 
         } catch (Exception e) {
+            log.error("Could not retrieve Razorpay payment orderId={}", orderId, e);
             throw new RuntimeException(
                     "Could not retrieve Razorpay payment for order.",
-                    e
-            );
+                    e);
         }
     }
 }
