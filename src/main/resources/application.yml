@@ -9,10 +9,11 @@ spring:
 
     hikari:
       maximum-pool-size: 5
-      minimum-idle: 1
+      # minimum-idle: 1
       connection-timeout: 30000
-      idle-timeout: 60000
-      max-lifetime: 1800000
+      # idle-timeout: 60000
+      validation-timeout: 5000
+      max-lifetime: 300000
 
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
