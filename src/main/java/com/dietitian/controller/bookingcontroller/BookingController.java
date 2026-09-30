@@ -70,6 +70,16 @@ public class BookingController {
         );
     }
 
+    @PatchMapping("/admin/bookings/{id}/meeting-status")
+    public ResponseEntity<ConsultationBooking> updateMeetingStatus(
+            @PathVariable UUID id,
+            @Valid @RequestBody MeetingStatusRequest request
+    ) {
+        return ResponseEntity.ok(
+                bookingService.updateMeetingStatus(id, request.getStatus())
+        );
+    }
+
     @PatchMapping("/admin/bookings/{id}/viewed")
     public ResponseEntity<Void> markBookingAsViewed(
             @PathVariable UUID id
@@ -78,14 +88,14 @@ public class BookingController {
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/bookings/payment-status")
-    public ResponseEntity<PaymentRecoveryResponse> getPaymentRecoveryStatus(
-            @RequestParam String orderId
-    ) {
-        return ResponseEntity.ok(
-                bookingService.getPaymentRecoveryStatus(orderId)
-        );
-    }
+        @GetMapping("/bookings/payment-status")
+        public ResponseEntity<PaymentRecoveryResponse> getPaymentRecoveryStatus(
+                @RequestParam String orderId
+        ) {
+            return ResponseEntity.ok(
+                    bookingService.getPaymentRecoveryStatus(orderId)
+            );
+        }
 
     record VerifyPaymentResponse(boolean success, ConsultationBooking booking) {}
 }

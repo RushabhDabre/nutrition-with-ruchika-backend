@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.UUID;
 
 @Service
 public class CalendarService {
@@ -20,7 +19,7 @@ public class CalendarService {
     @Value("${app.calendar.time-zone:Asia/Kolkata}")
     private String timeZone;
 
-    @Value("${app.calendar.organizer-email}")
+    @Value("${app.calendar.organizer-email:${app.email-from}}")
     private String organizerEmail;
 
     @Value("${app.calendar.organizer-name:Nutrition with Ruchika}")

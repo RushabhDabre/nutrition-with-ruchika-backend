@@ -17,7 +17,14 @@ import java.util.UUID;
  * created (client_id below links to it, nullable until that happens).
  */
 @Entity
-@Table(name = "consultation_bookings")
+@Table(
+        name = "consultation_bookings",
+        indexes = {
+                @Index(name = "idx_booking_date_slot_status", columnList = "booking_date, slot_start_time, status"),
+                @Index(name = "idx_booking_status_created_at", columnList = "status, created_at"),
+                @Index(name = "idx_booking_status_confirmed_at", columnList = "status, confirmed_at")
+        }
+)
 @Getter
 @Setter
 public class ConsultationBooking {
@@ -84,6 +91,12 @@ public class ConsultationBooking {
 
     // ===== Meeting =====
     private String meetingLink;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30, columnDefinition = "varchar(30) default 'NOT_STARTED'")
+    private MeetingStatus meetingStatus = MeetingStatus.NOT_STARTED;
+
+    private LocalDateTime meetingCompletedAt;
 
     // ===== Conversion tracking =====
     // Set once Ruchika converts this lead into a real Client after the call.

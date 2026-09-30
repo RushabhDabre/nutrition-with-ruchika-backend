@@ -17,11 +17,20 @@ spring:
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
-      ddl-auto: update   #   switch to 'validate' once schema is stable + use Flyway/Liquibase for real migrations
+      ddl-auto: validate   #   switch to 'validate' once schema is stable + use Flyway/Liquibase for real migrations
     show-sql: false
     properties:
       hibernate:
         format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+    baseline-description: Existing Hibernate-managed schema
+    validate-on-migrate: true
+    clean-disabled: true
 
   mail:
     host: ${SMTP_HOST}
@@ -56,9 +65,18 @@ app:
   cookie-secure: ${COOKIE_SECURE:false}
   cookie-same-site: ${COOKIE_SAME_SITE:Lax}
   email-retry-delay-ms: ${EMAIL_RETRY_DELAY_MS:60000}
+  pending-booking-cleanup-minutes: ${PENDING_BOOKING_CLEANUP_MINUTES:30}
+  pending-booking-cleanup-delay-ms: ${PENDING_BOOKING_CLEANUP_DELAY_MS:900000}
+  payment-link:
+    expiry-days: ${RAZORPAY_PAYMENT_LINK_EXPIRY_DAYS:7}
+    reconciliation-delay-ms: ${PAYMENT_LINK_RECONCILIATION_DELAY_MS:300000}
+    reconciliation-lookback-ms: ${PAYMENT_LINK_RECONCILIATION_LOOKBACK_MS:600000}
+    reconciliation-batch-size: ${PAYMENT_LINK_RECONCILIATION_BATCH_SIZE:20}
+    creation-recovery-ms: ${PAYMENT_LINK_CREATION_RECOVERY_MS:180000}
+  time-zone: ${APP_TIME_ZONE:${APP_CALENDAR_TIME_ZONE:Asia/Kolkata}}
   calendar:
     time-zone: ${APP_CALENDAR_TIME_ZONE:Asia/Kolkata}
-    organizer-email: ${APP_CALENDAR_ORGANIZER_EMAIL}
+    organizer-email: ${APP_CALENDAR_ORGANIZER_EMAIL:${EMAIL_FROM}}
     organizer-name: ${APP_CALENDAR_ORGANIZER_NAME:Nutrition with Ruchika}
 
 razorpay:
