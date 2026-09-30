@@ -23,4 +23,4 @@ COPY --from=build /app/target/*.jar app.jar
 # application.yml already reads this via server.port: ${PORT:8080}, so
 # no extra config needed here, just make sure that env var reaches Java.
 EXPOSE 8080
-ENTRYPOINT ["java", "-Djava.net.preferIPv4Stack=true", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Djava.net.preferIPv4Stack=true", "-Djdk.tls.client.protocols=TLSv1.2", "-jar", "app.jar"]
