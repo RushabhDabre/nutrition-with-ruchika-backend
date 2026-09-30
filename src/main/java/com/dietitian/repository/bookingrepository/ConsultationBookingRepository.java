@@ -1,4 +1,4 @@
-﻿package com.dietitian.repository.bookingrepository;
+package com.dietitian.repository.bookingrepository;
 
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
