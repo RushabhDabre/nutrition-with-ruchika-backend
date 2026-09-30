@@ -14,7 +14,7 @@ RUN mvn clean package -DskipTests
 # ===== Runtime stage =====
 # Slim JRE (not the full JDK) - smaller image, faster deploys, nothing
 # needed at runtime besides the ability to run a compiled JAR.
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
 COPY --from=build /app/target/*.jar app.jar
@@ -23,4 +23,4 @@ COPY --from=build /app/target/*.jar app.jar
 # application.yml already reads this via server.port: ${PORT:8080}, so
 # no extra config needed here, just make sure that env var reaches Java.
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-Djava.net.preferIPv4Stack=true", "-jar", "app.jar"]
