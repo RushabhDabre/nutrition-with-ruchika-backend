@@ -3,13 +3,14 @@ spring:
     name: nutritionwithruchika
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require&sslfactory=org.postgresql.ssl.NonValidatingFactory&prepareThreshold=0}
+    url: jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require
+    # url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require&sslfactory=org.postgresql.ssl.NonValidatingFactory&prepareThreshold=0}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
 
     hikari:
       maximum-pool-size: 5
-      # minimum-idle: 1
+      minimum-idle: 1
       connection-timeout: 30000
       idle-timeout: 250000
       validation-timeout: 5000
@@ -19,20 +20,20 @@ spring:
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
-      ddl-auto: validate   #   switch to 'validate' once schema is stable + use Flyway/Liquibase for real migrations
+      ddl-auto: update
     show-sql: false
     properties:
       hibernate:
         format_sql: true
 
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
-    baseline-on-migrate: true
-    baseline-version: 0
-    baseline-description: Existing Hibernate-managed schema
-    validate-on-migrate: true
-    clean-disabled: true
+  # flyway:
+  #   enabled: true
+  #   locations: classpath:db/migration
+  #   baseline-on-migrate: true
+  #   baseline-version: 0
+  #   baseline-description: Existing Hibernate-managed schema
+  #   validate-on-migrate: true
+  #   clean-disabled: true
 
   mail:
     host: ${SMTP_HOST}
