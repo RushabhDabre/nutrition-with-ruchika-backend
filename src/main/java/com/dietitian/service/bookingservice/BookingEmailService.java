@@ -391,25 +391,51 @@ public class BookingEmailService {
                 booking.getMeetingLink()
         );
 
-        return send(
-                booking.getId(),
-                adminEmail,
-                "New Booking: "
-                        + booking.getName()
-                        + " ("
-                        + formatSlot(booking)
-                        + ")",
-                html
-        );
+                try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            
+            helper.setFrom(emailFrom);
+            helper.setTo(adminEmail);
+            helper.setSubject(
+                    "New Booking: " 
+                            + booking.getName() 
+                            + " (" 
+                            + formatSlot(booking) 
+                            + ")"
+            );
+            helper.setText(html, true);
+
+            try {
+                byte[] calendarData = calendarService.generateIcs(booking);
+                helper.addAttachment(
+                        "consultation.ics",
+                        new ByteArrayResource(calendarData),
+                        "text/calendar; charset=UTF-8"
+                );
+            } catch (Exception calendarException) {
+                log.warn(
+                        "Could not generate calendar attachment for admin email bookingId={}",
+                        booking.getId(),
+                        calendarException
+                );
+            }
+
+            mailSender.send(message);
+            return true;
+
+        } catch (Exception e) {
+            log.error(
+                    "Failed to send admin email bookingId={} recipient={}",
+                    booking.getId(),
+                    adminEmail,
+                    e
+            );
+            return false;
+        }
     }
 
-    private boolean send(
-            java.util.UUID bookingId,
-            String to,
-            String subject,
-            String html
-    ) {
-
+    private boolean send(java.util.UUID bookingId, String to, String subject, String html) {
         try {
             MimeMessage message =
                     mailSender.createMimeMessage();
@@ -431,14 +457,7 @@ public class BookingEmailService {
             return true;
 
         } catch (Exception e) {
-
-            log.error(
-                    "Failed to send email bookingId={} recipient={}",
-                    bookingId,
-                    to,
-                    e
-            );
-
+            log.error("Failed to send email bookingId={} recipient={}", bookingId, to, e);
             return false;
         }
     }
