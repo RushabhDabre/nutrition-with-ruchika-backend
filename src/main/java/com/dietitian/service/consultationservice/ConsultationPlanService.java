@@ -98,6 +98,29 @@ public class ConsultationPlanService {
         return planRepository.save(plan);
     }
 
+    public ConsultationPlan updatePlan(@NonNull UUID id, CreateConsultationPlanRequest request) {
+        ConsultationPlan plan = planRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Plan not found"));
+        
+        String newName = request.getName().trim();
+        if (!plan.getName().equalsIgnoreCase(newName) && planRepository.existsByNameIgnoreCase(newName)) {
+            throw new IllegalStateException("Another plan with this name already exists.");
+        }
+
+        plan.setName(newName);
+        plan.setPriceInr(request.getPriceInr());
+        plan.setDescription(request.getDescription());
+        plan.setImageUrl(request.getImageUrl());
+        return planRepository.save(plan);
+    }
+
+    public void deletePlan(UUID id) {
+        ConsultationPlan plan = planRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Plan not found"));
+        plan.setActive(false);
+        planRepository.save(plan);
+    }
+
     public PaymentLinkResponse createPaymentLink(@NonNull UUID bookingId, UUID planId) {
         @Nonnull 
         LinkContext context = transactionTemplate.execute(status -> {
@@ -206,6 +229,15 @@ public class ConsultationPlanService {
             ConsultationPlanPayment payment = paymentRepository.findByRazorpayPaymentLinkId(paymentLinkId)
                     .orElseThrow(() -> new NoSuchElementException("Payment link not found"));
             markPaid(payment, paymentId, amountPaise);
+        });
+    }
+
+    public void markPaymentLinkPaidManually(@NonNull UUID paymentId) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ConsultationPlanPayment payment = paymentRepository.findById(paymentId)
+                    .orElseThrow(() -> new NoSuchElementException("Payment link not found"));
+            // For manual offline payments, we pass a dummy/offline ID and 0 paise (bypasses amount check).
+            markPaid(payment, "OFFLINE_PAYMENT", 0L);
         });
     }
 
