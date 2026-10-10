@@ -6,7 +6,6 @@ import com.dietitian.dto.DateAvailability;
 import com.dietitian.dto.SlotAvailability;
 import com.dietitian.dto.PaymentRecoveryResponse;
 
-
 import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
 import com.dietitian.models.bookingmodels.ConsultationBooking;
 import com.dietitian.models.bookingmodels.BookingStatus;
@@ -56,7 +55,7 @@ public class BookingService {
     private final ConsultationBookingRepository repository;
     private final RazorpayService razorpayService;
     private final BookingEmailService emailService;
-    
+    private final com.dietitian.service.availabilityservice.AvailabilityService availabilityService;
     private final TransactionTemplate transactionTemplate;
 
     @Value("${app.meeting-link}")
@@ -68,12 +67,12 @@ public class BookingService {
     public BookingService(ConsultationBookingRepository repository,
             RazorpayService razorpayService,
             BookingEmailService emailService,
-            
+            com.dietitian.service.availabilityservice.AvailabilityService availabilityService,
             PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
-        
+        this.availabilityService = availabilityService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -145,6 +144,12 @@ public class BookingService {
 
         if (bookingDate.equals(now.toLocalDate()) && !slotStartTime.isAfter(now.toLocalTime())) {
             throw new IllegalArgumentException("This time slot has already started. Please choose another slot.");
+        }
+
+        Set<LocalTime> blockedSlots = availabilityService.getBlockedSlotsForDate(bookingDate);
+        if (blockedSlots.contains(slotStartTime)) {
+            throw new IllegalArgumentException(
+                    "This slot is not available. The dietitian has marked it as unavailable.");
         }
 
         final ConsultationBooking booking = new ConsultationBooking();
@@ -420,11 +425,14 @@ public class BookingService {
             LocalDate date,
             Set<LocalTime> takenTimes,
             ZonedDateTime now) {
+
+        Set<LocalTime> blockedSlots = availabilityService.getBlockedSlotsForDate(date);
+
         return SLOT_TIMES.stream()
                 .map(t -> {
                     boolean past = date.isBefore(now.toLocalDate())
                             || (date.equals(now.toLocalDate()) && !t.isAfter(now.toLocalTime()));
-                    boolean available = !past && !takenTimes.contains(t);
+                    boolean available = !past && !takenTimes.contains(t) && !blockedSlots.contains(t);
                     return new SlotAvailability(t, t.format(LABEL_FMT), available);
                 })
                 .collect(Collectors.toList());
@@ -532,6 +540,6 @@ public class BookingService {
                 paymentId);
 
         throw new SecurityException("Booking is already confirmed with a different payment.");
-}
+    }
 
 }
