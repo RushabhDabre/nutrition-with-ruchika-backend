@@ -1,8 +1,6 @@
 package com.dietitian.repository.bookingrepository;
 
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -22,6 +20,13 @@ public interface ConsultationBookingRepository extends JpaRepository<Consultatio
     Optional<ConsultationBooking> findByRazorpayOrderId(String orderId);
 
     List<ConsultationBooking> findByStatusOrderByConfirmedAtDesc(BookingStatus status);
+
+    @Query("SELECT b FROM ConsultationBooking b WHERE b.bookingDate = :date " +
+            "AND b.slotStartTime >= :startTime AND b.slotStartTime <= :endTime " +
+            "AND b.status = 'CONFIRMED' AND (b.whatsappReminderSent = false OR b.whatsappReminderSent IS NULL)")
+    List<ConsultationBooking> findUpcomingUnreminded(@Param("date") LocalDate date, 
+                                                     @Param("startTime") LocalTime startTime, 
+                                                     @Param("endTime") LocalTime endTime);
 
     @Query("SELECT b FROM ConsultationBooking b WHERE b.bookingDate = :date " +
             "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff))")
@@ -56,7 +61,8 @@ public interface ConsultationBookingRepository extends JpaRepository<Consultatio
     
     @Query("SELECT b FROM ConsultationBooking b WHERE b.status = 'CONFIRMED' " +
             "AND (b.clientEmailSent = false OR b.clientEmailSent IS NULL " +
-            "OR b.adminEmailSent = false OR b.adminEmailSent IS NULL) " +
+            "OR b.adminEmailSent = false OR b.adminEmailSent IS NULL " +
+            "OR b.whatsappConfirmationSent = false OR b.whatsappConfirmationSent IS NULL) " +
             "ORDER BY b.confirmedAt ASC")
     List<ConsultationBooking> findBookingsNeedingEmailRetry(org.springframework.data.domain.Pageable pageable);
 

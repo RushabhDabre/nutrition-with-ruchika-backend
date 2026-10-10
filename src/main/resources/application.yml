@@ -88,3 +88,11 @@ razorpay:
   key-id: ${RAZORPAY_KEY_ID}
   key-secret: ${RAZORPAY_KEY_SECRET}
   webhook-secret: ${RAZORPAY_WEBHOOK_SECRET}
+
+whatsapp:
+  api:
+    url: https://graph.facebook.com/v19.0
+    phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
+    token: ${WHATSAPP_API_TOKEN:}
+    template:
+      reminder: meeting_reminder
