@@ -56,7 +56,6 @@ public class BookingService {
     private final ConsultationBookingRepository repository;
     private final RazorpayService razorpayService;
     private final BookingEmailService emailService;
-    private final com.dietitian.service.availabilityservice.AvailabilityService availabilityService;
     private final com.dietitian.service.notificationservice.WhatsAppService whatsAppService;
 
     private final TransactionTemplate transactionTemplate;
@@ -70,13 +69,11 @@ public class BookingService {
     public BookingService(ConsultationBookingRepository repository,
             RazorpayService razorpayService,
             BookingEmailService emailService,
-            com.dietitian.service.availabilityservice.AvailabilityService availabilityService,
             com.dietitian.service.notificationservice.WhatsAppService whatsAppService,
             PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
-        this.availabilityService = availabilityService;
         this.whatsAppService = whatsAppService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
