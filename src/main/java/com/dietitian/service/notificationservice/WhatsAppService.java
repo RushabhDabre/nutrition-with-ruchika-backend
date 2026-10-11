@@ -16,7 +16,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class WhatsAppService {
 
-    @Value("${whatsapp.api.url:https://graph.facebook.com/v19.0}")
+    @Value("${whatsapp.api.url:https://graph.facebook.com/v26.0}")
     private String apiUrl;
 
     @Value("${whatsapp.api.phone-number-id:}")
