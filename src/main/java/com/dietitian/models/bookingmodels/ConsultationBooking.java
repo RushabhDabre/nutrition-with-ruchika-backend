@@ -98,6 +98,13 @@ public class ConsultationBooking {
 
     private LocalDateTime meetingCompletedAt;
 
+    // ===== Client Workspace (Google Drive & Notes) =====
+    @Column(length = 1000)
+    private String driveFolderUrl;
+
+    @Column(columnDefinition = "TEXT")
+    private String clinicalNotes;
+
     // ===== Conversion tracking =====
     // Set once Ruchika converts this lead into a real Client after the call.
     private UUID convertedClientId;

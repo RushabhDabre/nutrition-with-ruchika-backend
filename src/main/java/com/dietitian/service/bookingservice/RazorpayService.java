@@ -51,10 +51,14 @@ public class RazorpayService {
      * amount) - that's the whole point of this step.
      */
     public Order createOrder(String receiptId) throws RazorpayException {
+        return createOrder(receiptId, consultationFeeInr);
+    }
+
+    public Order createOrder(String receiptId, int amountInr) throws RazorpayException {
         RazorpayClient client = new RazorpayClient(keyId, keySecret);
 
         JSONObject orderRequest = new JSONObject();
-        orderRequest.put("amount", consultationFeeInr * 100); // paise
+        orderRequest.put("amount", amountInr * 100); // paise
         orderRequest.put("currency", "INR");
         orderRequest.put("receipt", receiptId);
 
