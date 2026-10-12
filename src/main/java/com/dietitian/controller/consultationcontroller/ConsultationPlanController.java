@@ -35,6 +35,20 @@ public class ConsultationPlanController {
         return ResponseEntity.ok(service.createCustomPlan(request));
     }
 
+    @PutMapping("/{id}")
+    public ResponseEntity<ConsultationPlan> updatePlan(
+            @PathVariable UUID id,
+            @Valid @RequestBody CreateConsultationPlanRequest request
+    ) {
+        return ResponseEntity.ok(service.updatePlan(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deletePlan(@PathVariable UUID id) {
+        service.deletePlan(id);
+        return ResponseEntity.ok().build();
+    }
+
     @PostMapping("/bookings/{bookingId}/payment-link")
     public ResponseEntity<PaymentLinkResponse> createPaymentLink(
             @PathVariable @NonNull UUID bookingId,
@@ -48,5 +62,11 @@ public class ConsultationPlanController {
             @PathVariable UUID bookingId
     ) {
         return ResponseEntity.ok(service.getPaymentsForBooking(bookingId));
+    }
+
+    @PostMapping("/payment-links/{paymentId}/mark-paid")
+    public ResponseEntity<Void> markPaymentLinkPaidManually(@PathVariable UUID paymentId) {
+        service.markPaymentLinkPaidManually(paymentId);
+        return ResponseEntity.ok().build();
     }
 }
