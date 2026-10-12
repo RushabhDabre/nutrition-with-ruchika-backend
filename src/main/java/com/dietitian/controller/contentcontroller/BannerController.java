@@ -40,6 +40,16 @@ public class BannerController {
         return ResponseEntity.ok(service.update(id, banner));
     }
 
+    @PostMapping("/admin/banners/{id}/activate")
+    public ResponseEntity<Banner> activate(@PathVariable UUID id) {
+        return ResponseEntity.ok(service.activateBanner(id));
+    }
+
+    @PostMapping("/admin/banners/{id}/deactivate")
+    public ResponseEntity<Banner> deactivate(@PathVariable UUID id) {
+        return ResponseEntity.ok(service.deactivateBanner(id));
+    }
+
     @DeleteMapping("/admin/banners/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         service.delete(id);

@@ -33,6 +33,13 @@ public class Banner {
     /** Label for the CTA button, e.g. "Book Now". Defaults to "Learn More" on the frontend if blank. */
     private String buttonText;
 
+    /** If true, clicking this banner opens a direct checkout/enrollment modal for a special plan */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private Boolean paymentRequired = false;
+
+    /** Price in INR for this special festive offer / plan */
+    private Integer priceInr;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private BannerDisplayType displayType = BannerDisplayType.STRIP;
