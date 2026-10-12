@@ -102,6 +102,7 @@ whatsapp:
     url: https://graph.facebook.com/v20.0
     phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
     token: ${WHATSAPP_API_TOKEN:}
+    admin-phone: ${WHATSAPP_ADMIN_PHONE:}
     verify-token: ${WHATSAPP_VERIFY_TOKEN:nutrition_ruchika_wa_verify_2026}
     template:
       reminder: meeting_reminder
