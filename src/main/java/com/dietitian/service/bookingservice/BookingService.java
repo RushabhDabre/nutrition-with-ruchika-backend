@@ -379,6 +379,16 @@ public class BookingService {
         repository.save(booking);
     }
 
+    @Transactional
+    public ConsultationBooking updateClientWorkspace(UUID id, String driveFolderUrl, String clinicalNotes) {
+        ConsultationBooking booking = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found"));
+
+        booking.setDriveFolderUrl(driveFolderUrl != null && !driveFolderUrl.isBlank() ? driveFolderUrl.trim() : null);
+        booking.setClinicalNotes(clinicalNotes != null && !clinicalNotes.isBlank() ? clinicalNotes.trim() : null);
+        return repository.save(booking);
+    }
+
     public long getUnviewedConfirmedBookingCount() {
         return repository.countByStatusAndViewedFalse(BookingStatus.CONFIRMED);
     }

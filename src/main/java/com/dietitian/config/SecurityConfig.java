@@ -148,7 +148,10 @@ public class SecurityConfig {
                         .ignoringRequestMatchers(
                                 "/api/bookings/create-order",
                                 "/api/bookings/verify-payment",
-                                "/api/webhooks/razorpay"
+                                "/api/webhooks/razorpay",
+                                "/api/programs/create-order",
+                                "/api/programs/verify-payment",
+                                "/api/contact"
                         )
                 )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
@@ -162,9 +165,19 @@ public class SecurityConfig {
                 )
             .authorizeHttpRequests(auth -> auth
                     .requestMatchers("/health").permitAll()
+                    .requestMatchers("/api/uploads/**").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/admin/documents/*/view").permitAll()
                     .requestMatchers("/api/auth/login", "/api/auth/csrf").permitAll()
                     .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
                     .requestMatchers("/api/webhooks/razorpay").permitAll()
+
+                // Contact form - public submit
+                .requestMatchers(HttpMethod.POST, "/api/contact").permitAll()
+
+                // Programs - public read & checkout
+                .requestMatchers(HttpMethod.GET, "/api/programs").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/programs/create-order").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/programs/verify-payment").permitAll()
 
                 // Booking - public read/write (anonymous visitors book without an account)
                 .requestMatchers(HttpMethod.GET, "/api/bookings/availability").permitAll()

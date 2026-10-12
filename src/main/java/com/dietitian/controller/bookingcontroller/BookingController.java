@@ -88,6 +88,16 @@ public class BookingController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/admin/bookings/{id}/client-workspace")
+    public ResponseEntity<ConsultationBooking> updateClientWorkspace(
+            @PathVariable UUID id,
+            @RequestBody ClientWorkspaceRequest request
+    ) {
+        return ResponseEntity.ok(
+                bookingService.updateClientWorkspace(id, request.getDriveFolderUrl(), request.getClinicalNotes())
+        );
+    }
+
         @GetMapping("/bookings/payment-status")
         public ResponseEntity<PaymentRecoveryResponse> getPaymentRecoveryStatus(
                 @RequestParam String orderId
