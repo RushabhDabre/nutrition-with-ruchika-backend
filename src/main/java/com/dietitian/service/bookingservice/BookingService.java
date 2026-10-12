@@ -340,6 +340,8 @@ public class BookingService {
                 booking.setWhatsappConfirmationSent(true);
                 repository.save(booking);
             }
+            // Notify Dietitian (Admin) via WhatsApp that appointment confirmation was sent
+            whatsAppService.sendAdminBookingNotification(booking);
         }
     }
 

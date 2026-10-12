@@ -48,6 +48,9 @@ public class WhatsAppReminderScheduler {
                     booking.setWhatsappReminderSent(true);
                     bookingRepository.save(booking);
                 }
+
+                // Send 1-hour reminder to Dietitian (Admin) as well
+                whatsAppService.sendAdminMeetingReminder(booking);
             }
         }
     }
