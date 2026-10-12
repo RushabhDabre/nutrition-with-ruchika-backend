@@ -55,6 +55,7 @@ public class BookingService {
     private final ConsultationBookingRepository repository;
     private final RazorpayService razorpayService;
     private final BookingEmailService emailService;
+    private final com.dietitian.service.notificationservice.WhatsAppService whatsAppService;
     private final com.dietitian.service.availabilityservice.AvailabilityService availabilityService;
     private final TransactionTemplate transactionTemplate;
 
@@ -68,11 +69,13 @@ public class BookingService {
             RazorpayService razorpayService,
             BookingEmailService emailService,
             com.dietitian.service.availabilityservice.AvailabilityService availabilityService,
+            com.dietitian.service.notificationservice.WhatsAppService whatsAppService,
             PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
         this.availabilityService = availabilityService;
+        this.whatsAppService = whatsAppService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -328,6 +331,14 @@ public class BookingService {
                         status -> repository.markAdminEmailSentIfPending(
                                 booking.getId(),
                                 zonedNow().toLocalDateTime()));
+            }
+        }
+
+        if (!Boolean.TRUE.equals(booking.getWhatsappConfirmationSent())) {
+            boolean sent = whatsAppService.sendBookingConfirmation(booking);
+            if (sent) {
+                booking.setWhatsappConfirmationSent(true);
+                repository.save(booking);
             }
         }
     }
