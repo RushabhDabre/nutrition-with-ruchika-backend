@@ -149,6 +149,7 @@ public class SecurityConfig {
                                 "/api/bookings/create-order",
                                 "/api/bookings/verify-payment",
                                 "/api/webhooks/razorpay",
+                                "/api/webhooks/whatsapp",
                                 "/api/programs/create-order",
                                 "/api/programs/verify-payment",
                                 "/api/contact"
@@ -170,6 +171,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/auth/login", "/api/auth/csrf").permitAll()
                     .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
                     .requestMatchers("/api/webhooks/razorpay").permitAll()
+                    .requestMatchers("/api/webhooks/whatsapp").permitAll()
 
                 // Contact form - public submit
                 .requestMatchers(HttpMethod.POST, "/api/contact").permitAll()
