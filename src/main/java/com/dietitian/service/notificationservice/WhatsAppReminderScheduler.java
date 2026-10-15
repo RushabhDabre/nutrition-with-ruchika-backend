@@ -2,7 +2,6 @@ package com.dietitian.service.notificationservice;
 
 import com.dietitian.models.bookingmodels.ConsultationBooking;
 import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -15,11 +14,18 @@ import java.util.List;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class WhatsAppReminderScheduler {
 
     private final ConsultationBookingRepository bookingRepository;
     private final WhatsAppService whatsAppService;
+
+    public WhatsAppReminderScheduler(
+            ConsultationBookingRepository bookingRepository,
+            WhatsAppService whatsAppService
+    ) {
+        this.bookingRepository = bookingRepository;
+        this.whatsAppService = whatsAppService;
+    }
 
     // Run every 5 minutes
     @Scheduled(fixedRate = 300000)

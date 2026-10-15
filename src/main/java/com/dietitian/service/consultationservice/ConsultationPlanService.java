@@ -13,6 +13,7 @@ import com.dietitian.repository.consultationrepository.ConsultationPlanPaymentRe
 import com.dietitian.repository.consultationrepository.ConsultationPlanRepository;
 import com.dietitian.service.bookingservice.BookingEmailService;
 import com.dietitian.service.notificationservice.NotificationService;
+import com.dietitian.service.notificationservice.WhatsAppService;
 
 import jakarta.annotation.Nonnull;
 
@@ -46,6 +47,7 @@ public class ConsultationPlanService {
     private final RazorpayPaymentLinkService razorpayPaymentLinkService;
     private final BookingEmailService emailService;
     private final NotificationService notificationService;
+    private final WhatsAppService whatsAppService;
     private final TransactionTemplate transactionTemplate;
 
     @Value("${app.payment-link.expiry-days:7}")
@@ -61,6 +63,7 @@ public class ConsultationPlanService {
             RazorpayPaymentLinkService razorpayPaymentLinkService,
             BookingEmailService emailService,
             NotificationService notificationService,
+            WhatsAppService whatsAppService,
             @NonNull PlatformTransactionManager transactionManager) {
         this.planRepository = planRepository;
         this.paymentRepository = paymentRepository;
@@ -68,6 +71,7 @@ public class ConsultationPlanService {
         this.razorpayPaymentLinkService = razorpayPaymentLinkService;
         this.emailService = emailService;
         this.notificationService = notificationService;
+        this.whatsAppService = whatsAppService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -217,7 +221,16 @@ public class ConsultationPlanService {
                 context.plan().getPriceInr(),
                 link.shortUrl());
 
-        return PaymentLinkResponse.from(saved, emailSent);
+        boolean whatsAppSent = whatsAppService.sendClientPaymentLink(
+                context.booking(),
+                context.plan().getName(),
+                context.plan().getPriceInr(),
+                link.shortUrl());
+
+        log.info("Plan payment link dispatched for booking {}: emailSent={}, whatsAppSent={}",
+                context.booking().getId(), emailSent, whatsAppSent);
+
+        return PaymentLinkResponse.from(saved, emailSent || whatsAppSent);
     }
 
     public List<ConsultationPlanPayment> getPaymentsForBooking(UUID bookingId) {
@@ -365,9 +378,32 @@ public class ConsultationPlanService {
         payment.setLastReconciledAt(LocalDateTime.now());
         paymentRepository.save(payment);
 
+        // Cancel all other pending/created payment links for this same booking to prevent double/repetitive payment
+        cancelOtherPaymentLinksForBooking(payment.getBookingId(), payment.getId());
+
         ConsultationBooking booking = bookingRepository.findById(payment.getBookingId())
                 .orElseThrow(() -> new NoSuchElementException("Booking not found for payment link"));
         notificationService.createPlanPaymentReceivedNotification(booking, payment);
+    }
+
+    private void cancelOtherPaymentLinksForBooking(UUID bookingId, UUID currentPaymentId) {
+        List<ConsultationPlanPayment> otherPayments = paymentRepository.findByBookingIdOrderByCreatedAtDesc(bookingId);
+        for (ConsultationPlanPayment other : otherPayments) {
+            if (!other.getId().equals(currentPaymentId) &&
+                    (other.getStatus() == PaymentLinkStatus.CREATED || other.getStatus() == PaymentLinkStatus.CREATING)) {
+                try {
+                    if (other.getRazorpayPaymentLinkId() != null && !other.getRazorpayPaymentLinkId().isBlank()) {
+                        razorpayPaymentLinkService.cancelPaymentLink(other.getRazorpayPaymentLinkId());
+                    }
+                    other.setStatus(PaymentLinkStatus.CANCELLED);
+                    other.setLastReconciledAt(LocalDateTime.now());
+                    paymentRepository.save(other);
+                    log.info("Cancelled superseded payment link {} for booking {}", other.getRazorpayPaymentLinkId(), bookingId);
+                } catch (Exception e) {
+                    log.warn("Could not cancel superseded payment link {}: {}", other.getRazorpayPaymentLinkId(), e.getMessage());
+                }
+            }
+        }
     }
 
     private String buildPaymentReference(UUID bookingId, UUID planId) {

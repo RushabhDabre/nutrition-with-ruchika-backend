@@ -8,6 +8,7 @@ import com.dietitian.service.consultationservice.ConsultationPlanService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.lang.NonNull;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/admin/consultation-plans")
+@PreAuthorize("hasRole('SUPER_ADMIN')")
 public class ConsultationPlanController {
 
     private final ConsultationPlanService service;

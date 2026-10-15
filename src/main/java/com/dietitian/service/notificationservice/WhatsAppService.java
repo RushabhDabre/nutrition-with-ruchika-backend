@@ -15,10 +15,9 @@ import java.util.stream.Collectors;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class WhatsAppService {
 
-    @Value("${whatsapp.api.url:https://graph.facebook.com/v26.0}")
+    @Value("${whatsapp.api.url:https://graph.facebook.com/v20.0}")
     private String apiUrl;
 
     @Value("${whatsapp.api.phone-number-id:}")
@@ -30,12 +29,22 @@ public class WhatsAppService {
     @Value("${whatsapp.api.admin-phone:}")
     private String adminPhone;
 
+    @Value("${whatsapp.api.template.confirmation:booking_confirmation}")
+    private String confirmationTemplateName;
+
     @Value("${whatsapp.api.template.reminder:meeting_reminder}")
     private String reminderTemplateName;
 
+    @Value("${whatsapp.api.template.admin-confirmation:admin_booking_alert}")
+    private String adminConfirmationTemplateName;
+
+    @Value("${whatsapp.api.template.admin-reminder:admin_meeting_reminder}")
+    private String adminReminderTemplateName;
+
+    @Value("${whatsapp.api.template.language:en}")
+    private String templateLanguage;
+
     private final RestTemplate restTemplate = new RestTemplate();
-    @Value("${whatsapp.api.template.confirmation:booking_confirmation}")
-    private String confirmationTemplateName;
 
     public boolean sendBookingConfirmation(ConsultationBooking booking) {
         if (apiToken == null || apiToken.isBlank() || phoneNumberId == null || phoneNumberId.isBlank()) {
@@ -62,7 +71,7 @@ public class WhatsAppService {
                 "type", "template",
                 "template", Map.of(
                         "name", confirmationTemplateName,
-                        "language", Map.of("code", "en"),
+                        "language", Map.of("code", templateLanguage),
                         "components", new Object[]{
                                 Map.of(
                                         "type", "body",
@@ -132,7 +141,7 @@ public class WhatsAppService {
                 "type", "template",
                 "template", Map.of(
                         "name", reminderTemplateName,
-                        "language", Map.of("code", "en"),
+                        "language", Map.of("code", templateLanguage),
                         "components", new Object[]{
                                 Map.of(
                                         "type", "body",
@@ -175,20 +184,20 @@ public class WhatsAppService {
     }
 
     /**
-     * Sends a direct plain text message (no template) via WhatsApp Cloud API to the admin.
+     * Sends a direct plain text message (with preview_url: true) to any phone number.
      */
-    public boolean sendAdminTextMessage(String messageText) {
-        if (adminPhone == null || adminPhone.isBlank()) {
-            log.warn("Admin WhatsApp phone number (whatsapp.api.admin-phone) not configured. Skipping admin notification.");
+    public boolean sendTextMessage(String rawPhone, String messageText) {
+        if (rawPhone == null || rawPhone.isBlank()) {
+            log.warn("Phone number is blank. Skipping WhatsApp message.");
             return false;
         }
 
         if (apiToken == null || apiToken.isBlank() || phoneNumberId == null || phoneNumberId.isBlank()) {
-            log.warn("WhatsApp API credentials not configured. Skipping admin notification.");
+            log.warn("WhatsApp API credentials not configured. Skipping WhatsApp message.");
             return false;
         }
 
-        String phone = adminPhone.replaceAll("\\D", "");
+        String phone = rawPhone.replaceAll("\\D", "");
         if (phone.length() == 10) {
             phone = "91" + phone;
         }
@@ -215,21 +224,69 @@ public class WhatsAppService {
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
 
             String url = cleanUrl + "/" + cleanPhoneId + "/messages";
-            log.info("Sending free WhatsApp plain text to admin: {}", phone);
+            log.info("Sending WhatsApp message to {}: {}", phone, messageText.length() > 60 ? messageText.substring(0, 60) + "..." : messageText);
 
             ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
 
             if (response.getStatusCode().is2xxSuccessful()) {
-                log.info("WhatsApp message sent successfully to admin ({})", phone);
+                log.info("WhatsApp message sent successfully to {}", phone);
                 return true;
             } else {
-                log.error("WhatsApp API returned non-success response for admin: {}", response.getBody());
+                log.error("WhatsApp API returned non-success response for {}: {}", phone, response.getBody());
                 return false;
             }
         } catch (Exception e) {
-            log.error("Failed to send WhatsApp plain text message to admin ({}): {}", phone, e.getMessage());
+            log.error("Failed to send WhatsApp message to {}: {}", phone, e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Sends a direct plain text message via WhatsApp Cloud API to the admin.
+     */
+    public boolean sendAdminTextMessage(String messageText) {
+        if (adminPhone == null || adminPhone.isBlank()) {
+            log.warn("Admin WhatsApp phone number (whatsapp.api.admin-phone) not configured. Skipping admin notification.");
+            return false;
+        }
+        return sendTextMessage(adminPhone, messageText);
+    }
+
+    /**
+     * Sends the consultation plan payment link directly to the client's WhatsApp.
+     */
+    public boolean sendClientPaymentLink(
+            ConsultationBooking booking,
+            String planName,
+            Integer amountInr,
+            String paymentUrl
+    ) {
+        if (booking.getPhone() == null || booking.getPhone().isBlank()) {
+            log.warn("Client phone is missing for booking {}. Skipping WhatsApp payment link.", booking.getId());
+            return false;
+        }
+
+        String formattedAmount = String.format("%,d", amountInr != null ? amountInr : 0);
+
+        String text = String.format(
+                "🥗 *Nutrition with Ruchika — Custom Consultation Plan*\n\n" +
+                "Hi *%s*,\n\n" +
+                "Following up on our consultation, here are the details for your personalized *%s* plan:\n\n" +
+                "📋 *Plan:* %s\n" +
+                "💰 *Amount:* ₹%s\n" +
+                "🔗 *Secure Payment Link:*\n%s\n\n" +
+                "💳 *Payment Options:* UPI (Google Pay, PhonePe, Paytm), Net Banking, Cards.\n\n" +
+                "Once your payment is completed, your plan will be activated immediately and you will receive your diet chart and routine guidelines! ✨\n\n" +
+                "If you have any questions, feel free to reply directly to this message.\n\n" +
+                "Warm regards,\n*Dt. Ruchika Dabare*",
+                booking.getName(),
+                planName,
+                planName,
+                formattedAmount,
+                paymentUrl
+        );
+
+        return sendTextMessage(booking.getPhone(), text);
     }
 
     /**
@@ -305,10 +362,87 @@ public class WhatsAppService {
     }
 
     /**
-     * Notifies Dietitian (Admin) when an appointment confirmation has been sent to client,
-     * equipped with quick-reply buttons: [Acknowledge 👍] and [Understood ✅].
+     * Notifies Dietitian (Admin) when an appointment confirmation has been sent to client.
+     * Uses approved WhatsApp Template (default: 'admin_booking_alert') so messages deliver 24/7/365
+     * outside the 24-hour customer service window without being blocked by Meta.
+     * If the template call fails (e.g. template not yet approved), gracefully falls back to interactive message.
      */
     public boolean sendAdminBookingNotification(ConsultationBooking booking) {
+        if (adminPhone == null || adminPhone.isBlank()) {
+            log.warn("Admin WhatsApp phone number (whatsapp.api.admin-phone) not configured. Skipping admin notification.");
+            return false;
+        }
+
+        if (apiToken == null || apiToken.isBlank() || phoneNumberId == null || phoneNumberId.isBlank()) {
+            log.warn("WhatsApp API credentials not configured. Skipping admin notification.");
+            return false;
+        }
+
+        String phone = adminPhone.replaceAll("\\D", "");
+        if (phone.length() == 10) {
+            phone = "91" + phone;
+        }
+
+        String timeFormatted = booking.getSlotStartTime().format(DateTimeFormatter.ofPattern("h:mm a"));
+        String dateFormatted = booking.getBookingDate().format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        String clientPhone = (booking.getPhone() != null && !booking.getPhone().isBlank()) ? booking.getPhone() : "N/A";
+        String goal = (booking.getGoal() != null && !booking.getGoal().isBlank()) ? booking.getGoal() : "General Consultation";
+        String meetingLink = (booking.getMeetingLink() != null && !booking.getMeetingLink().isBlank()) ? booking.getMeetingLink() : "Pending";
+
+        // Template components: {{1}} name, {{2}} time & date, {{3}} client phone, {{4}} goal, {{5}} meeting link
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", phone,
+                "type", "template",
+                "template", Map.of(
+                        "name", adminConfirmationTemplateName,
+                        "language", Map.of("code", templateLanguage),
+                        "components", new Object[]{
+                                Map.of(
+                                        "type", "body",
+                                        "parameters", new Object[]{
+                                                Map.of("type", "text", "text", booking.getName()),
+                                                Map.of("type", "text", "text", timeFormatted + " on " + dateFormatted),
+                                                Map.of("type", "text", "text", clientPhone),
+                                                Map.of("type", "text", "text", goal),
+                                                Map.of("type", "text", "text", meetingLink)
+                                        }
+                                )
+                        }
+                )
+        );
+
+        try {
+            String cleanToken = apiToken.trim();
+            String cleanUrl = apiUrl.trim();
+            String cleanPhoneId = phoneNumberId.trim();
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(cleanToken);
+
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
+
+            String url = cleanUrl + "/" + cleanPhoneId + "/messages";
+            log.info("Sending WhatsApp template '{}' to admin: {}", adminConfirmationTemplateName, phone);
+
+            ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
+
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("WhatsApp admin booking alert template sent successfully to {} for booking {}", phone, booking.getId());
+                return true;
+            } else {
+                log.warn("WhatsApp API returned non-success response for admin template: {}, falling back", response.getBody());
+                return sendAdminBookingFallback(booking);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to send WhatsApp template '{}' to admin ({}): {}. Falling back to interactive buttons.",
+                    adminConfirmationTemplateName, phone, e.getMessage());
+            return sendAdminBookingFallback(booking);
+        }
+    }
+
+    private boolean sendAdminBookingFallback(ConsultationBooking booking) {
         String timeFormatted = booking.getSlotStartTime().format(DateTimeFormatter.ofPattern("h:mm a"));
         String dateFormatted = booking.getBookingDate().format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
 
@@ -339,10 +473,83 @@ public class WhatsAppService {
     }
 
     /**
-     * 1-hour reminder for Dietitian (Admin) to join the consultation meeting,
-     * equipped with quick-reply buttons: [I'm Ready 👍] and [Acknowledged ✅].
+     * 1-hour reminder for Dietitian (Admin) to join the consultation meeting.
+     * Tries template 'admin_meeting_reminder'. If not yet created/approved, falls back gracefully.
      */
     public boolean sendAdminMeetingReminder(ConsultationBooking booking) {
+        if (adminPhone == null || adminPhone.isBlank()) {
+            log.warn("Admin WhatsApp phone number (whatsapp.api.admin-phone) not configured. Skipping admin reminder.");
+            return false;
+        }
+
+        if (apiToken == null || apiToken.isBlank() || phoneNumberId == null || phoneNumberId.isBlank()) {
+            log.warn("WhatsApp API credentials not configured. Skipping admin reminder.");
+            return false;
+        }
+
+        String phone = adminPhone.replaceAll("\\D", "");
+        if (phone.length() == 10) {
+            phone = "91" + phone;
+        }
+
+        String timeFormatted = booking.getSlotStartTime().format(DateTimeFormatter.ofPattern("h:mm a"));
+        String dateFormatted = booking.getBookingDate().format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        String clientPhone = (booking.getPhone() != null && !booking.getPhone().isBlank()) ? booking.getPhone() : "N/A";
+        String meetingLink = (booking.getMeetingLink() != null && !booking.getMeetingLink().isBlank()) ? booking.getMeetingLink() : "Pending";
+
+        // Template components: {{1}} name, {{2}} time & date, {{3}} client phone, {{4}} meeting link
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", phone,
+                "type", "template",
+                "template", Map.of(
+                        "name", adminReminderTemplateName,
+                        "language", Map.of("code", templateLanguage),
+                        "components", new Object[]{
+                                Map.of(
+                                        "type", "body",
+                                        "parameters", new Object[]{
+                                                Map.of("type", "text", "text", booking.getName()),
+                                                Map.of("type", "text", "text", timeFormatted + " on " + dateFormatted),
+                                                Map.of("type", "text", "text", clientPhone),
+                                                Map.of("type", "text", "text", meetingLink)
+                                        }
+                                )
+                        }
+                )
+        );
+
+        try {
+            String cleanToken = apiToken.trim();
+            String cleanUrl = apiUrl.trim();
+            String cleanPhoneId = phoneNumberId.trim();
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(cleanToken);
+
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
+
+            String url = cleanUrl + "/" + cleanPhoneId + "/messages";
+            log.info("Sending WhatsApp template '{}' to admin: {}", adminReminderTemplateName, phone);
+
+            ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
+
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("WhatsApp admin reminder template sent successfully to {} for booking {}", phone, booking.getId());
+                return true;
+            } else {
+                log.warn("WhatsApp API returned non-success response for admin reminder template: {}, falling back", response.getBody());
+                return sendAdminMeetingReminderFallback(booking);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to send WhatsApp template '{}' to admin ({}): {}. Falling back to interactive buttons.",
+                    adminReminderTemplateName, phone, e.getMessage());
+            return sendAdminMeetingReminderFallback(booking);
+        }
+    }
+
+    private boolean sendAdminMeetingReminderFallback(ConsultationBooking booking) {
         String timeFormatted = booking.getSlotStartTime().format(DateTimeFormatter.ofPattern("h:mm a"));
         String dateFormatted = booking.getBookingDate().format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
 

@@ -41,13 +41,8 @@ import java.util.List;
  */
 @Configuration
 @EnableWebSecurity
+@org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 public class SecurityConfig {
-
-    @Value("${app.admin-username}")
-    private String adminUsername;
-
-    @Value("${app.admin-password}")
-    private String adminPassword;
 
     @Value("${app.frontend-url}")
     private String frontendUrl;
@@ -61,15 +56,6 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
-    }
-
-    @Bean
-    public InMemoryUserDetailsManager userDetailsService(PasswordEncoder encoder) {
-        UserDetails admin = User.withUsername(adminUsername)
-                .password(encoder.encode(adminPassword))
-                .roles("ADMIN")
-                .build();
-        return new InMemoryUserDetailsManager(admin);
     }
 
     /**
@@ -198,8 +184,11 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/services").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/faqs").permitAll()
 
-                // Everything admin-only in one rule - bookings list, site
-                // settings edit, testimonials CRUD, banners CRUD.
+                // Super Admin only: Employee management & Consultation Plans (payment links/revenue)
+                .requestMatchers("/api/admin/employees/**").hasRole("SUPER_ADMIN")
+                .requestMatchers("/api/admin/consultation-plans/**").hasRole("SUPER_ADMIN")
+
+                // Admin & Employee access - bookings list, documents, content
                 .requestMatchers("/api/admin/**").authenticated()
 
                 .anyRequest().authenticated()
