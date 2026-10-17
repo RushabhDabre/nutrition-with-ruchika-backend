@@ -2,6 +2,8 @@ package com.dietitian.service.consultationservice;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,8 @@ import java.util.Map;
 
 @Service
 public class RazorpayPaymentLinkService {
+
+    private static final Logger log = LoggerFactory.getLogger(RazorpayPaymentLinkService.class);
 
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
@@ -100,6 +104,23 @@ public class RazorpayPaymentLinkService {
         }
     }
 
+    public boolean cancelPaymentLink(String paymentLinkId) {
+        if (paymentLinkId == null || paymentLinkId.isBlank()) {
+            return false;
+        }
+        try {
+            restClient.post()
+                    .uri("/payment_links/{id}/cancel", paymentLinkId)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Successfully cancelled Razorpay payment link {}", paymentLinkId);
+            return true;
+        } catch (Exception ex) {
+            log.warn("Could not cancel Razorpay payment link {}: {}", paymentLinkId, ex.getMessage());
+            return false;
+        }
+    }
+
     public PaymentLinkSnapshot findPaymentLinkByReferenceId(String referenceId) {
         try {
             JsonNode json = restClient.get()
@@ -142,18 +163,6 @@ public class RazorpayPaymentLinkService {
         String shortUrl = json.path("short_url").asText(null);
         return new PaymentLinkSnapshot(status, paymentId, amountPaidPaise, expireByEpochSeconds, paymentLinkId,
                 shortUrl);
-    }
-
-    public void cancelPaymentLink(String paymentLinkId) {
-        try {
-            restClient.post()
-                    .uri("/payment_links/{id}/cancel", paymentLinkId)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (Exception ex) {
-            throw new IllegalStateException("Could not cancel duplicate payment link.", ex);
-        }
     }
 
     public record PaymentLinkResult(String paymentLinkId, String shortUrl, long expireByEpochSeconds) {

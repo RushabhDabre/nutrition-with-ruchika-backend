@@ -105,4 +105,12 @@ whatsapp:
     admin-phone: ${WHATSAPP_ADMIN_PHONE:}
     verify-token: ${WHATSAPP_VERIFY_TOKEN:nutrition_ruchika_wa_verify_2026}
     template:
-      reminder: meeting_reminder
+      confirmation: ${WHATSAPP_TEMPLATE_CONFIRMATION:booking_confirmation}
+      reminder: ${WHATSAPP_TEMPLATE_REMINDER:meeting_reminder}
+      admin-confirmation: ${WHATSAPP_TEMPLATE_ADMIN_CONFIRMATION:admin_booking_alert}
+      admin-reminder: ${WHATSAPP_TEMPLATE_ADMIN_REMINDER:admin_meeting_reminder}
+      admin-contact-inquiry: ${WHATSAPP_TEMPLATE_ADMIN_CONTACT_INQUIRY:admin_contact_inquiry}
+      client-plan-payment-link: ${WHATSAPP_TEMPLATE_CLIENT_PLAN_PAYMENT_LINK:client_plan_payment_link}
+      client-plan-payment-success: ${WHATSAPP_TEMPLATE_CLIENT_PLAN_PAYMENT_SUCCESS:client_plan_payment_success}
+      admin-plan-payment-received: ${WHATSAPP_TEMPLATE_ADMIN_PLAN_PAYMENT_RECEIVED:admin_plan_payment_received}
+      language: ${WHATSAPP_TEMPLATE_LANGUAGE:en}

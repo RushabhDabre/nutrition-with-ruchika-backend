@@ -1,13 +1,16 @@
 package com.dietitian.controller.documentcontroller;
 
 import com.dietitian.models.documentmodels.ClientDocument;
+import com.dietitian.models.employeemodels.Employee;
 import com.dietitian.service.documentservice.ClientDocumentService;
+import com.dietitian.service.employeeservice.EmployeeService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,13 +26,22 @@ import java.util.UUID;
 public class ClientDocumentController {
 
     private final ClientDocumentService documentService;
+    private final EmployeeService employeeService;
 
-    public ClientDocumentController(ClientDocumentService documentService) {
+    public ClientDocumentController(ClientDocumentService documentService, EmployeeService employeeService) {
         this.documentService = documentService;
+        this.employeeService = employeeService;
     }
 
     @GetMapping("/booking/{bookingId}")
-    public ResponseEntity<List<ClientDocument>> getDocumentsForBooking(@PathVariable UUID bookingId) {
+    public ResponseEntity<?> getDocumentsForBooking(
+            @PathVariable UUID bookingId,
+            Authentication authentication
+    ) {
+        if (!hasAccessToBooking(authentication, bookingId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Access denied: this client is not assigned to you."));
+        }
         return ResponseEntity.ok(documentService.getDocumentsForBooking(bookingId));
     }
 
@@ -38,8 +50,14 @@ public class ClientDocumentController {
             @PathVariable UUID bookingId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "documentType", required = false) String documentType,
-            @RequestParam(value = "notes", required = false) String notes
+            @RequestParam(value = "notes", required = false) String notes,
+            Authentication authentication
     ) {
+        if (!hasAccessToBooking(authentication, bookingId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Access denied: this client is not assigned to you."));
+        }
+
         try {
             ClientDocument saved = documentService.uploadDocument(bookingId, file, documentType, notes);
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
@@ -53,7 +71,20 @@ public class ClientDocumentController {
     }
 
     @DeleteMapping("/{documentId}")
-    public ResponseEntity<?> deleteDocument(@PathVariable UUID documentId) {
+    public ResponseEntity<?> deleteDocument(
+            @PathVariable UUID documentId,
+            Authentication authentication
+    ) {
+        ClientDocument doc = documentService.getDocumentById(documentId).orElse(null);
+        if (doc == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        if (!hasAccessToBooking(authentication, doc.getBookingId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Access denied: you cannot delete documents for this client."));
+        }
+
         try {
             documentService.deleteDocument(documentId);
             return ResponseEntity.noContent().build();
@@ -93,5 +124,15 @@ public class ClientDocumentController {
                 .contentType(MediaType.parseMediaType(contentType))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + doc.getFileName() + "\"")
                 .body(resource);
+    }
+
+    private boolean hasAccessToBooking(Authentication authentication, UUID bookingId) {
+        if (authentication == null) return false;
+        boolean isSuperAdmin = authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_SUPER_ADMIN") || a.getAuthority().equals("ROLE_ADMIN"));
+        if (isSuperAdmin) return true;
+
+        Employee emp = employeeService.findByUsername(authentication.getName()).orElse(null);
+        return emp != null && employeeService.hasClientAccess(emp.getId(), bookingId);
     }
 }

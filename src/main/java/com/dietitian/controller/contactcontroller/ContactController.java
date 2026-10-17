@@ -31,4 +31,9 @@ public class ContactController {
                 "message", "Thank you for reaching out! Ruchika has received your message and will respond shortly."
         ));
     }
+
+    @org.springframework.web.bind.annotation.GetMapping("/admin/inquiries")
+    public ResponseEntity<java.util.List<com.dietitian.models.contactmodels.ContactInquiry>> getInquiries() {
+        return ResponseEntity.ok(contactService.getAllInquiries());
+    }
 }

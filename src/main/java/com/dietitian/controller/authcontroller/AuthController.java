@@ -1,7 +1,10 @@
 package com.dietitian.controller.authcontroller;
 
 import com.dietitian.dto.LoginRequest;
+import com.dietitian.models.employeemodels.Employee;
+import com.dietitian.models.employeemodels.EmployeeRole;
 import com.dietitian.service.authservice.AuthService;
+import com.dietitian.service.employeeservice.EmployeeService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -11,20 +14,23 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
-import java.util.Map;
+
+import java.util.*;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
     private final AuthService authService;
+    private final EmployeeService employeeService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, EmployeeService employeeService) {
         this.authService = authService;
+        this.employeeService = employeeService;
     }
 
     /**
-     * Login
+     * Login endpoint.
      */
     @PostMapping("/login")
     public ResponseEntity<?> login(
@@ -41,36 +47,54 @@ public class AuthController {
                             httpResponse
                     );
 
-            return ResponseEntity.ok(
-                    Map.of(
-                            "authenticated", true,
-                            "username", authentication.getName()
-                    )
-            );
+            return ResponseEntity.ok(buildAuthPayload(authentication.getName()));
 
         } catch (AuthenticationException ex) {
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of(
                             "error",
-                            "Invalid username or password"
+                            ex.getMessage() != null && !ex.getMessage().isBlank()
+                                    ? ex.getMessage()
+                                    : "Invalid username or password"
                     ));
         }
     }
 
     /**
-     * Returns the currently authenticated admin.
-     * If the session is not authenticated,
-     * Spring Security returns 401 before this method is called.
+     * Returns the currently authenticated employee / super admin.
      */
     @GetMapping("/me")
     public ResponseEntity<?> me(Authentication authentication) {
-        return ResponseEntity.ok(
-                Map.of(
-                        "authenticated", true,
-                        "username", authentication.getName()
-                )
-        );
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(buildAuthPayload(authentication.getName()));
+    }
+
+    private Map<String, Object> buildAuthPayload(String username) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("authenticated", true);
+        payload.put("username", username);
+
+        Optional<Employee> empOpt = employeeService.findByUsername(username);
+        if (empOpt.isPresent()) {
+            Employee emp = empOpt.get();
+            payload.put("id", emp.getId());
+            payload.put("displayName", emp.getDisplayName());
+            payload.put("role", emp.getRole().name());
+            if (emp.getRole() == EmployeeRole.SUPER_ADMIN) {
+                payload.put("permissions", List.of("ALL"));
+            } else {
+                payload.put("permissions", employeeService.deserializePermissions(emp.getPermissions()));
+            }
+        } else {
+            payload.put("role", "SUPER_ADMIN");
+            payload.put("displayName", username);
+            payload.put("permissions", List.of("ALL"));
+        }
+
+        return payload;
     }
 
     /**
@@ -81,7 +105,7 @@ public class AuthController {
     public ResponseEntity<?> csrf(CsrfToken csrfToken) {
         return ResponseEntity.ok(
                 Map.of(
-                        "token", csrfToken.getToken()
+                        "token", csrfToken != null ? csrfToken.getToken() : ""
                 )
         );
     }
