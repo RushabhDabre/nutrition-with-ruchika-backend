@@ -5,6 +5,7 @@ import com.dietitian.dto.CreateOrderResponse;
 import com.dietitian.dto.DateAvailability;
 import com.dietitian.dto.SlotAvailability;
 import com.dietitian.dto.PaymentRecoveryResponse;
+import com.dietitian.dto.CreateManualClientRequest;
 
 import com.dietitian.repository.bookingrepository.ConsultationBookingRepository;
 import com.dietitian.models.bookingmodels.ConsultationBooking;
@@ -400,6 +401,72 @@ public class BookingService {
         booking.setDriveFolderUrl(driveFolderUrl != null && !driveFolderUrl.isBlank() ? driveFolderUrl.trim() : null);
         booking.setClinicalNotes(clinicalNotes != null && !clinicalNotes.isBlank() ? clinicalNotes.trim() : null);
         return repository.save(booking);
+    }
+
+    @Transactional
+    public ConsultationBooking createManualClient(CreateManualClientRequest request) {
+        if (request.getName() == null || request.getName().isBlank()) {
+            throw new IllegalArgumentException("Client name is required");
+        }
+        if (request.getPhone() == null || request.getPhone().isBlank()) {
+            throw new IllegalArgumentException("Client phone number is required");
+        }
+
+        String cleanPhone = request.getPhone().trim();
+        String name = request.getName().trim();
+
+        ConsultationBooking booking = new ConsultationBooking();
+        booking.setName(name);
+        booking.setPhone(cleanPhone);
+
+        String email = request.getEmail() != null && !request.getEmail().isBlank()
+                ? request.getEmail().trim()
+                : (cleanPhone.replaceAll("\\D", "") + "@directclient.local");
+        booking.setEmail(email);
+
+        booking.setAge(request.getAge() != null && request.getAge() > 0 ? request.getAge() : 30);
+        booking.setGender(request.getGender() != null && !request.getGender().isBlank() ? request.getGender().trim() : "FEMALE");
+        booking.setWeightKg(request.getWeightKg() != null && request.getWeightKg() > 0 ? request.getWeightKg() : 60.0);
+        booking.setHeightCm(request.getHeightCm() != null && request.getHeightCm() > 0 ? request.getHeightCm() : 165.0);
+        booking.setCity(request.getCity() != null && !request.getCity().isBlank() ? request.getCity().trim() : "Direct / Walk-in");
+        booking.setGoal(request.getGoal() != null && !request.getGoal().isBlank() ? request.getGoal().trim() : "General Nutrition & Health");
+        booking.setDietType(request.getDietType() != null && !request.getDietType().isBlank() ? request.getDietType().trim() : "Vegetarian");
+        booking.setMedication(request.getMedication() != null && !request.getMedication().isBlank() ? request.getMedication().trim() : null);
+
+        LocalDate bookingDate = request.getBookingDate() != null ? request.getBookingDate() : LocalDate.now();
+        LocalTime slotTime = request.getSlotStartTime() != null ? request.getSlotStartTime() : LocalTime.of(10, 0);
+        booking.setBookingDate(bookingDate);
+        booking.setSlotStartTime(slotTime);
+
+        booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setAmountPaidInr(0);
+        booking.setConsultationFeeAdjustable(false);
+
+        boolean isCompleted = request.getMarkMeetingCompleted() == null || Boolean.TRUE.equals(request.getMarkMeetingCompleted());
+        if (isCompleted) {
+            booking.setMeetingStatus(MeetingStatus.MEETING_COMPLETED);
+            booking.setMeetingCompletedAt(LocalDateTime.now());
+        } else {
+            booking.setMeetingStatus(MeetingStatus.NOT_STARTED);
+        }
+
+        booking.setDriveFolderUrl(request.getDriveFolderUrl() != null && !request.getDriveFolderUrl().isBlank() ? request.getDriveFolderUrl().trim() : null);
+        booking.setClinicalNotes(request.getClinicalNotes() != null && !request.getClinicalNotes().isBlank() ? request.getClinicalNotes().trim() : null);
+
+        booking.setViewed(true);
+        booking.setClientEmailSent(true);
+        booking.setAdminEmailSent(true);
+        booking.setWhatsappConfirmationSent(true);
+        booking.setWhatsappReminderSent(true);
+
+        booking.setRazorpayOrderId("MANUAL_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        booking.setRazorpayPaymentId("DIRECT_CLIENT");
+        booking.setConfirmedAt(LocalDateTime.now());
+        booking.setCreatedAt(LocalDateTime.now());
+
+        ConsultationBooking saved = repository.save(booking);
+        log.info("Created manual client booking {} for {}", saved.getId(), saved.getName());
+        return saved;
     }
 
     public long getUnviewedConfirmedBookingCount() {

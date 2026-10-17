@@ -60,4 +60,10 @@ public class ConsultationPlanPayment {
     private LocalDateTime expiresAt;
 
     private LocalDateTime lastReconciledAt;
+
+    @Column(name = "whatsapp_payment_link_sent")
+    private Boolean whatsappPaymentLinkSent = false;
+
+    @Column(name = "whatsapp_receipt_sent")
+    private Boolean whatsappReceiptSent = false;
 }

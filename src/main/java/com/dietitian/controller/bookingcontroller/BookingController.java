@@ -150,6 +150,25 @@ public class BookingController {
         return ResponseEntity.ok(updated);
     }
 
+    @PostMapping("/admin/bookings/manual-client")
+    public ResponseEntity<ConsultationBooking> createManualClient(
+            @Valid @RequestBody CreateManualClientRequest request,
+            Authentication authentication
+    ) {
+        if (!isSuperAdmin(authentication)) {
+            Employee emp = getAuthenticatedEmployee(authentication);
+            if (emp == null || !employeeService.hasPermission(emp, "CREATE_CLIENT")) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+            ConsultationBooking created = bookingService.createManualClient(request);
+            employeeService.assignClients(emp.getId(), List.of(created.getId()));
+            return ResponseEntity.status(HttpStatus.CREATED).body(sanitizeForEmployee(created));
+        }
+
+        ConsultationBooking created = bookingService.createManualClient(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
     @GetMapping("/bookings/payment-status")
     public ResponseEntity<PaymentRecoveryResponse> getPaymentRecoveryStatus(
             @RequestParam String orderId

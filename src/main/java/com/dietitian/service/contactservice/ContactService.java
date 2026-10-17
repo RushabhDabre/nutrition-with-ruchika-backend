@@ -1,8 +1,10 @@
 package com.dietitian.service.contactservice;
 
 import com.dietitian.dto.ContactMessageRequest;
+import com.dietitian.models.contactmodels.ContactInquiry;
 import com.dietitian.models.notificationmodels.Notification;
 import com.dietitian.models.notificationmodels.NotificationType;
+import com.dietitian.repository.contactrepository.ContactInquiryRepository;
 import com.dietitian.repository.notificationrepository.NotificationRepository;
 import com.dietitian.service.notificationservice.WhatsAppService;
 import jakarta.mail.internet.MimeMessage;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -25,6 +28,7 @@ public class ContactService {
     private final JavaMailSender mailSender;
     private final NotificationRepository notificationRepository;
     private final WhatsAppService whatsAppService;
+    private final ContactInquiryRepository contactInquiryRepository;
 
     @Value("${app.email-from}")
     private String emailFrom;
@@ -35,14 +39,33 @@ public class ContactService {
     public ContactService(
             JavaMailSender mailSender,
             NotificationRepository notificationRepository,
-            WhatsAppService whatsAppService
+            WhatsAppService whatsAppService,
+            ContactInquiryRepository contactInquiryRepository
     ) {
         this.mailSender = mailSender;
         this.notificationRepository = notificationRepository;
         this.whatsAppService = whatsAppService;
+        this.contactInquiryRepository = contactInquiryRepository;
+    }
+
+    public List<ContactInquiry> getAllInquiries() {
+        return contactInquiryRepository.findAllByOrderByCreatedAtDesc();
     }
 
     public void handleInquiry(ContactMessageRequest request) {
+        // 0. Persist inquiry entity in database
+        ContactInquiry inquiry = new ContactInquiry();
+        inquiry.setName(request.getName().trim());
+        inquiry.setPhone(request.getPhone().trim());
+        inquiry.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
+        inquiry.setConcern(request.getConcern() != null && !request.getConcern().isBlank() ? request.getConcern().trim() : "General Consultation");
+        inquiry.setMessage(request.getMessage() != null && !request.getMessage().isBlank() ? request.getMessage().trim() : null);
+        inquiry.setStatus("NEW");
+        try {
+            inquiry = contactInquiryRepository.save(inquiry);
+        } catch (Exception ex) {
+            log.error("Failed to persist ContactInquiry entity: {}", ex.getMessage());
+        }
         // 1. Send Email Notification to Admin
         try {
             MimeMessage message = mailSender.createMimeMessage();
@@ -182,22 +205,19 @@ public class ContactService {
             }
         }
 
-        // 3. Send WhatsApp Alert to Admin
+        // 3. Send WhatsApp Alert to Admin (Uses Utility Template with automatic text fallback)
         try {
-            String adminText = String.format(
-                    "📩 *New Website Contact Inquiry!*\n\n" +
-                    "👤 *Name:* %s\n" +
-                    "📞 *Phone:* %s\n" +
-                    "📧 *Email:* %s\n" +
-                    "🎯 *Concern:* %s\n" +
-                    "💬 *Message:* %s",
+            boolean waSent = whatsAppService.sendAdminContactInquiry(
                     request.getName().trim(),
                     request.getPhone().trim(),
-                    request.getEmail().trim(),
+                    request.getEmail() != null ? request.getEmail().trim() : "N/A",
                     request.getConcern() != null && !request.getConcern().isBlank() ? request.getConcern().trim() : "General Consultation",
                     request.getMessage() != null && !request.getMessage().isBlank() ? request.getMessage().trim() : "N/A"
             );
-            whatsAppService.sendAdminTextMessage(adminText);
+            if (waSent && inquiry.getId() != null) {
+                inquiry.setWhatsappAlertSent(true);
+                contactInquiryRepository.save(inquiry);
+            }
         } catch (Exception ex) {
             log.warn("Failed to send contact inquiry WhatsApp alert to admin: {}", ex.getMessage());
         }

@@ -227,6 +227,11 @@ public class ConsultationPlanService {
                 context.plan().getPriceInr(),
                 link.shortUrl());
 
+        if (whatsAppSent) {
+            saved.setWhatsappPaymentLinkSent(true);
+            saved = paymentRepository.save(saved);
+        }
+
         log.info("Plan payment link dispatched for booking {}: emailSent={}, whatsAppSent={}",
                 context.booking().getId(), emailSent, whatsAppSent);
 
@@ -246,11 +251,72 @@ public class ConsultationPlanService {
     }
 
     public void markPaymentLinkPaidManually(@NonNull UUID paymentId) {
-        transactionTemplate.executeWithoutResult(status -> {
+        String linkIdToCancel = transactionTemplate.execute(status -> {
             ConsultationPlanPayment payment = paymentRepository.findById(paymentId)
                     .orElseThrow(() -> new NoSuchElementException("Payment link not found"));
             // For manual offline payments, we pass a dummy/offline ID and 0 paise (bypasses amount check).
             markPaid(payment, "OFFLINE_PAYMENT", 0L);
+            return payment.getRazorpayPaymentLinkId();
+        });
+
+        // Cancel the active Razorpay payment link so client cannot pay online after paying offline
+        if (linkIdToCancel != null && !linkIdToCancel.isBlank()) {
+            try {
+                boolean cancelled = razorpayPaymentLinkService.cancelPaymentLink(linkIdToCancel);
+                if (cancelled) {
+                    log.info("Cancelled Razorpay payment link {} after manual offline payment", linkIdToCancel);
+                }
+            } catch (Exception e) {
+                log.warn("Could not cancel Razorpay payment link {} after manual payment: {}", linkIdToCancel, e.getMessage());
+            }
+        }
+    }
+
+    public ConsultationPlanPayment recordOfflinePayment(@NonNull UUID bookingId, @NonNull UUID planId, String paymentNotes) {
+        return transactionTemplate.execute(status -> {
+            ConsultationBooking booking = bookingRepository.findById(bookingId)
+                    .orElseThrow(() -> new NoSuchElementException("Booking not found"));
+            ConsultationPlan plan = planRepository.findByIdAndActiveTrue(planId)
+                    .orElseThrow(() -> new NoSuchElementException("Plan not found"));
+
+            if (booking.getStatus() != BookingStatus.CONFIRMED) {
+                booking.setStatus(BookingStatus.CONFIRMED);
+                booking.setConfirmedAt(LocalDateTime.now());
+            }
+            if (booking.getMeetingStatus() != MeetingStatus.MEETING_COMPLETED) {
+                booking.setMeetingStatus(MeetingStatus.MEETING_COMPLETED);
+                booking.setMeetingCompletedAt(LocalDateTime.now());
+            }
+            bookingRepository.save(booking);
+
+            String bookingPlanKey = buildPaymentReference(bookingId, planId);
+            ConsultationPlanPayment payment = paymentRepository.findByBookingPlanKey(bookingPlanKey).orElse(null);
+            if (payment == null) {
+                payment = new ConsultationPlanPayment();
+                payment.setBookingId(bookingId);
+                payment.setPlanId(planId);
+                payment.setBookingPlanKey(bookingPlanKey);
+                payment.setPlanNameSnapshot(plan.getName());
+                payment.setAmountInr(plan.getPriceInr());
+                payment.setStatus(PaymentLinkStatus.CREATING);
+                payment = paymentRepository.saveAndFlush(payment);
+            }
+
+            if (payment.getStatus() == PaymentLinkStatus.PAID) {
+                return payment;
+            }
+
+            // Cancel any remote Razorpay link if one was created previously
+            if (payment.getRazorpayPaymentLinkId() != null && !payment.getRazorpayPaymentLinkId().isBlank()) {
+                try {
+                    razorpayPaymentLinkService.cancelPaymentLink(payment.getRazorpayPaymentLinkId());
+                } catch (Exception ignored) {}
+            }
+
+            String ref = (paymentNotes != null && !paymentNotes.isBlank()) ? paymentNotes.trim() : "DIRECT_OFFLINE";
+            markPaid(payment, ref, 0L);
+            log.info("Recorded offline direct payment for booking {} plan {}: amount=INR {}", bookingId, plan.getName(), plan.getPriceInr());
+            return payment;
         });
     }
 
@@ -384,6 +450,24 @@ public class ConsultationPlanService {
         ConsultationBooking booking = bookingRepository.findById(payment.getBookingId())
                 .orElseThrow(() -> new NoSuchElementException("Booking not found for payment link"));
         notificationService.createPlanPaymentReceivedNotification(booking, payment);
+
+        // 1. Send Payment Receipt to Client via WhatsApp
+        try {
+            boolean receiptSent = whatsAppService.sendClientPaymentSuccess(booking, payment);
+            if (receiptSent) {
+                payment.setWhatsappReceiptSent(true);
+                paymentRepository.save(payment);
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to dispatch WhatsApp payment receipt to client {}: {}", booking.getPhone(), ex.getMessage());
+        }
+
+        // 2. Send Payment Received Alert to Dietitian/Admin via WhatsApp
+        try {
+            whatsAppService.sendAdminPaymentReceived(booking, payment);
+        } catch (Exception ex) {
+            log.warn("Failed to dispatch WhatsApp payment alert to admin: {}", ex.getMessage());
+        }
     }
 
     private void cancelOtherPaymentLinksForBooking(UUID bookingId, UUID currentPaymentId) {

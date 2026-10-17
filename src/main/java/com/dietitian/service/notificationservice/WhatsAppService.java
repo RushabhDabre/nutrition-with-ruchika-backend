@@ -1,6 +1,7 @@
 package com.dietitian.service.notificationservice;
 
 import com.dietitian.models.bookingmodels.ConsultationBooking;
+import com.dietitian.models.consultationmodels.ConsultationPlanPayment;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +41,18 @@ public class WhatsAppService {
 
     @Value("${whatsapp.api.template.admin-reminder:admin_meeting_reminder}")
     private String adminReminderTemplateName;
+
+    @Value("${whatsapp.api.template.admin-contact-inquiry:admin_contact_inquiry}")
+    private String adminContactInquiryTemplateName;
+
+    @Value("${whatsapp.api.template.client-plan-payment-link:client_plan_payment_link}")
+    private String clientPlanPaymentLinkTemplateName;
+
+    @Value("${whatsapp.api.template.client-plan-payment-success:client_plan_payment_success}")
+    private String clientPlanPaymentSuccessTemplateName;
+
+    @Value("${whatsapp.api.template.admin-plan-payment-received:admin_plan_payment_received}")
+    private String adminPlanPaymentReceivedTemplateName;
 
     @Value("${whatsapp.api.template.language:en}")
     private String templateLanguage;
@@ -253,7 +266,77 @@ public class WhatsAppService {
     }
 
     /**
+     * Generic helper to send an approved Meta WhatsApp Utility/Marketing template with body parameters.
+     */
+    public boolean sendTemplate(String rawPhone, String templateName, List<String> bodyParams) {
+        if (apiToken == null || apiToken.isBlank() || phoneNumberId == null || phoneNumberId.isBlank()) {
+            log.warn("WhatsApp API credentials not configured. Skipping template '{}'.", templateName);
+            return false;
+        }
+
+        if (rawPhone == null || rawPhone.isBlank()) {
+            log.warn("Phone number is blank. Skipping template '{}'.", templateName);
+            return false;
+        }
+
+        String phone = rawPhone.replaceAll("\\D", "");
+        if (phone.length() == 10) {
+            phone = "91" + phone;
+        }
+
+        Object[] params = bodyParams.stream()
+                .map(text -> Map.of("type", "text", "text", text != null ? text : ""))
+                .toArray();
+
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", phone,
+                "type", "template",
+                "template", Map.of(
+                        "name", templateName,
+                        "language", Map.of("code", templateLanguage),
+                        "components", new Object[]{
+                                Map.of(
+                                        "type", "body",
+                                        "parameters", params
+                                )
+                        }
+                )
+        );
+
+        try {
+            String cleanToken = apiToken.trim();
+            String cleanUrl = apiUrl.trim();
+            String cleanPhoneId = phoneNumberId.trim();
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(cleanToken);
+
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
+
+            String url = cleanUrl + "/" + cleanPhoneId + "/messages";
+            log.info("Sending WhatsApp template '{}' to phone: {}", templateName, phone);
+
+            ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
+
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("WhatsApp template '{}' sent successfully to {}", templateName, phone);
+                return true;
+            } else {
+                log.error("WhatsApp API returned non-success response for template '{}': {}", templateName, response.getBody());
+                return false;
+            }
+        } catch (Exception e) {
+            log.error("Failed to send WhatsApp template '{}' to {}: {}", templateName, phone, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Sends the consultation plan payment link directly to the client's WhatsApp.
+     * Uses approved Utility template ('client_plan_payment_link') so it delivers 24/7/365.
+     * Gracefully falls back to formatted text message if template is not yet approved.
      */
     public boolean sendClientPaymentLink(
             ConsultationBooking booking,
@@ -268,7 +351,27 @@ public class WhatsAppService {
 
         String formattedAmount = String.format("%,d", amountInr != null ? amountInr : 0);
 
-        String text = String.format(
+        // 1. Try sending via pre-approved WhatsApp Utility Template ({{1}}=Name, {{2}}=Plan, {{3}}=Amount, {{4}}=URL)
+        boolean sent = sendTemplate(
+                booking.getPhone(),
+                clientPlanPaymentLinkTemplateName,
+                List.of(
+                        booking.getName(),
+                        planName,
+                        formattedAmount,
+                        paymentUrl
+                )
+        );
+
+        if (sent) {
+            return true;
+        }
+
+        log.warn("Template '{}' failed for client {}, falling back to direct text message",
+                clientPlanPaymentLinkTemplateName, booking.getPhone());
+
+        // 2. Fallback to direct text message (delivers if 24-hr customer service window is open)
+        String fallbackText = String.format(
                 "🥗 *Nutrition with Ruchika — Custom Consultation Plan*\n\n" +
                 "Hi *%s*,\n\n" +
                 "Following up on our consultation, here are the details for your personalized *%s* plan:\n\n" +
@@ -286,7 +389,146 @@ public class WhatsAppService {
                 paymentUrl
         );
 
-        return sendTextMessage(booking.getPhone(), text);
+        return sendTextMessage(booking.getPhone(), fallbackText);
+    }
+
+    /**
+     * Sends website contact form inquiry alert to the dietitian/admin.
+     * Uses approved Utility template ('admin_contact_inquiry') so alerts deliver 24/7.
+     */
+    public boolean sendAdminContactInquiry(String name, String phone, String email, String concern, String messageText) {
+        if (adminPhone == null || adminPhone.isBlank()) {
+            log.warn("Admin WhatsApp phone number (whatsapp.api.admin-phone) not configured. Skipping contact inquiry alert.");
+            return false;
+        }
+
+        // 1. Try sending via pre-approved WhatsApp Utility Template
+        boolean sent = sendTemplate(
+                adminPhone,
+                adminContactInquiryTemplateName,
+                List.of(
+                        name != null && !name.isBlank() ? name : "Website Visitor",
+                        phone != null && !phone.isBlank() ? phone : "N/A",
+                        email != null && !email.isBlank() ? email : "N/A",
+                        concern != null && !concern.isBlank() ? concern : "General Consultation",
+                        messageText != null && !messageText.isBlank() ? messageText : "None"
+                )
+        );
+
+        if (sent) {
+            return true;
+        }
+
+        log.warn("Template '{}' failed for admin, falling back to direct text message", adminContactInquiryTemplateName);
+
+        String fallbackText = String.format(
+                "📩 *New Website Contact Inquiry!*\n\n" +
+                "👤 *Name:* %s\n" +
+                "📞 *Phone:* %s\n" +
+                "📧 *Email:* %s\n" +
+                "🎯 *Concern:* %s\n" +
+                "💬 *Message:* %s",
+                name, phone, email, concern, messageText
+        );
+        return sendAdminTextMessage(fallbackText);
+    }
+
+    /**
+     * Sends payment receipt/confirmation to Client after their consultation plan payment succeeds.
+     * Uses approved Utility template ('client_plan_payment_success').
+     */
+    public boolean sendClientPaymentSuccess(ConsultationBooking booking, ConsultationPlanPayment payment) {
+        if (booking.getPhone() == null || booking.getPhone().isBlank()) {
+            log.warn("Client phone is missing for booking {}. Skipping WhatsApp payment receipt.", booking.getId());
+            return false;
+        }
+
+        String formattedAmount = String.format("%,d", payment.getAmountInr() != null ? payment.getAmountInr() : 0);
+        String paymentRef = payment.getRazorpayPaymentId() != null ? payment.getRazorpayPaymentId() : "PAID";
+
+        // 1. Try sending via pre-approved WhatsApp Utility Template ({{1}}=Name, {{2}}=Plan, {{3}}=Amount, {{4}}=PaymentRef)
+        boolean sent = sendTemplate(
+                booking.getPhone(),
+                clientPlanPaymentSuccessTemplateName,
+                List.of(
+                        booking.getName(),
+                        payment.getPlanNameSnapshot(),
+                        formattedAmount,
+                        paymentRef
+                )
+        );
+
+        if (sent) {
+            return true;
+        }
+
+        log.warn("Template '{}' failed for client {}, falling back to direct text message",
+                clientPlanPaymentSuccessTemplateName, booking.getPhone());
+
+        String fallbackText = String.format(
+                "🎉 *Payment Received! — Nutrition with Ruchika*\n\n" +
+                "Hi *%s*,\n\n" +
+                "Thank you for enrolling in the *%s* plan!\n\n" +
+                "💰 *Amount Paid:* ₹%s\n" +
+                "🔖 *Payment Reference:* %s\n\n" +
+                "Dt. Ruchika Dabare has received your enrollment and will prepare your personalized diet guidelines and reach out to you shortly to begin your program! ✨\n\n" +
+                "Warm regards,\n*Dt. Ruchika Dabare*",
+                booking.getName(),
+                payment.getPlanNameSnapshot(),
+                formattedAmount,
+                paymentRef
+        );
+        return sendTextMessage(booking.getPhone(), fallbackText);
+    }
+
+    /**
+     * Sends payment received alert to Dietitian/Admin after client completes plan payment.
+     * Uses approved Utility template ('admin_plan_payment_received').
+     */
+    public boolean sendAdminPaymentReceived(ConsultationBooking booking, ConsultationPlanPayment payment) {
+        if (adminPhone == null || adminPhone.isBlank()) {
+            log.warn("Admin WhatsApp phone number (whatsapp.api.admin-phone) not configured. Skipping payment alert.");
+            return false;
+        }
+
+        String formattedAmount = String.format("%,d", payment.getAmountInr() != null ? payment.getAmountInr() : 0);
+        String clientPhone = booking.getPhone() != null ? booking.getPhone() : "N/A";
+        String paymentRef = payment.getRazorpayPaymentId() != null ? payment.getRazorpayPaymentId() : "CONFIRMED";
+
+        // 1. Try sending via pre-approved WhatsApp Utility Template ({{1}}=Name, {{2}}=Plan, {{3}}=Amount, {{4}}=Phone, {{5}}=PaymentRef)
+        boolean sent = sendTemplate(
+                adminPhone,
+                adminPlanPaymentReceivedTemplateName,
+                List.of(
+                        booking.getName(),
+                        payment.getPlanNameSnapshot(),
+                        formattedAmount,
+                        clientPhone,
+                        paymentRef
+                )
+        );
+
+        if (sent) {
+            return true;
+        }
+
+        log.warn("Template '{}' failed for admin, falling back to direct text message", adminPlanPaymentReceivedTemplateName);
+
+        String fallbackText = String.format(
+                "💰 *New Consultation Plan Payment Received!*\n\n" +
+                "👤 *Client:* %s\n" +
+                "📋 *Plan:* %s\n" +
+                "💵 *Amount:* ₹%s\n" +
+                "📞 *Client Phone:* %s\n" +
+                "🔖 *Payment ID:* %s\n\n" +
+                "The client payment has been confirmed. Please prepare their diet plan.",
+                booking.getName(),
+                payment.getPlanNameSnapshot(),
+                formattedAmount,
+                clientPhone,
+                paymentRef
+        );
+        return sendAdminTextMessage(fallbackText);
     }
 
     /**

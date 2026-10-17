@@ -211,6 +211,17 @@ public class EmployeeService {
         return clientAccessRepository.existsByEmployeeIdAndBookingId(employeeId, bookingId);
     }
 
+    public boolean hasPermission(Employee emp, String permissionKey) {
+        if (emp == null || !emp.isActive()) {
+            return false;
+        }
+        if (emp.getRole() == EmployeeRole.SUPER_ADMIN) {
+            return true;
+        }
+        List<String> perms = deserializePermissions(emp.getPermissions());
+        return perms.contains("ALL") || perms.contains(permissionKey);
+    }
+
     // --- Helper Methods ---
 
     public List<String> deserializePermissions(String permissionsJson) {
