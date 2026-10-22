@@ -238,6 +238,10 @@ public class ConsultationPlanService {
         return PaymentLinkResponse.from(saved, emailSent || whatsAppSent);
     }
 
+    public List<ConsultationPlanPayment> getAllPayments() {
+        return paymentRepository.findAllByOrderByCreatedAtDesc();
+    }
+
     public List<ConsultationPlanPayment> getPaymentsForBooking(UUID bookingId) {
         return paymentRepository.findByBookingIdOrderByCreatedAtDesc(bookingId);
     }

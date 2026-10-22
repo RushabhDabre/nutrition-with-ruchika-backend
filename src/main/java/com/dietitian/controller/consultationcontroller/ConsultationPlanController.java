@@ -68,6 +68,11 @@ public class ConsultationPlanController {
         return ResponseEntity.ok(service.recordOfflinePayment(bookingId, planId, paymentNotes));
     }
 
+    @GetMapping("/payments")
+    public ResponseEntity<List<ConsultationPlanPayment>> getAllPayments() {
+        return ResponseEntity.ok(service.getAllPayments());
+    }
+
     @GetMapping("/bookings/{bookingId}/payment-links")
     public ResponseEntity<List<ConsultationPlanPayment>> getBookingPaymentLinks(
             @PathVariable UUID bookingId
