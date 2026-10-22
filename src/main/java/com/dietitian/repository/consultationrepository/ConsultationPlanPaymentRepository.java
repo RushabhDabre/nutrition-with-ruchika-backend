@@ -11,8 +11,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ConsultationPlanPaymentRepository extends JpaRepository<ConsultationPlanPayment, UUID> {
+    List<ConsultationPlanPayment> findAllByOrderByCreatedAtDesc();
+
     Optional<ConsultationPlanPayment> findByBookingPlanKey(String bookingPlanKey);
+
     List<ConsultationPlanPayment> findByBookingIdOrderByCreatedAtDesc(UUID bookingId);
+
     Optional<ConsultationPlanPayment> findByRazorpayPaymentLinkId(String razorpayPaymentLinkId);
 
     List<ConsultationPlanPayment> findByStatusAndRazorpayPaymentLinkIdIsNotNullAndLastReconciledAtBeforeOrderByCreatedAtAsc(
