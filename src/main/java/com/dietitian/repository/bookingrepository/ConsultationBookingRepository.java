@@ -29,18 +29,21 @@ public interface ConsultationBookingRepository extends JpaRepository<Consultatio
                                                      @Param("endTime") LocalTime endTime);
 
     @Query("SELECT b FROM ConsultationBooking b WHERE b.bookingDate = :date " +
-            "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff))")
+            "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff)) " +
+            "AND (b.disabled = false OR b.disabled IS NULL)")
     List<ConsultationBooking> findActiveBookingsForDate(@Param("date") LocalDate date,
                                                         @Param("pendingCutoff") LocalDateTime pendingCutoff);
 
     @Query("SELECT b FROM ConsultationBooking b WHERE b.bookingDate = :date AND b.slotStartTime = :time " +
-            "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff))")
+            "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff)) " +
+            "AND (b.disabled = false OR b.disabled IS NULL)")
     List<ConsultationBooking> findActiveBookingsForSlot(@Param("date") LocalDate date,
                                                         @Param("time") LocalTime time,
                                                         @Param("pendingCutoff") LocalDateTime pendingCutoff);
 
     @Query("SELECT b FROM ConsultationBooking b WHERE b.bookingDate BETWEEN :startDate AND :endDate " +
-            "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff))")
+            "AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b.createdAt > :pendingCutoff)) " +
+            "AND (b.disabled = false OR b.disabled IS NULL)")
     List<ConsultationBooking> findActiveBookingsForDateRange(@Param("startDate") LocalDate startDate,
                                                               @Param("endDate") LocalDate endDate,
                                                               @Param("pendingCutoff") LocalDateTime pendingCutoff);

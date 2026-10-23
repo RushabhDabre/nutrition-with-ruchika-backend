@@ -38,4 +38,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
             @Param("dedupeKey") String dedupeKey,
             @Param("createdAt") LocalDateTime createdAt
     );
+
+    @Modifying
+    @Query("DELETE FROM Notification n WHERE n.bookingId = :bookingId")
+    void deleteByBookingId(@Param("bookingId") UUID bookingId);
 }
