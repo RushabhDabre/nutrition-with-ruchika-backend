@@ -4,6 +4,9 @@ import com.dietitian.models.consultationmodels.ConsultationPlanPayment;
 import com.dietitian.models.consultationmodels.PaymentLinkStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,6 +19,10 @@ public interface ConsultationPlanPaymentRepository extends JpaRepository<Consult
     Optional<ConsultationPlanPayment> findByBookingPlanKey(String bookingPlanKey);
 
     List<ConsultationPlanPayment> findByBookingIdOrderByCreatedAtDesc(UUID bookingId);
+
+    @Modifying
+    @Query("DELETE FROM ConsultationPlanPayment p WHERE p.bookingId = :bookingId")
+    void deleteByBookingId(@Param("bookingId") UUID bookingId);
 
     Optional<ConsultationPlanPayment> findByRazorpayPaymentLinkId(String razorpayPaymentLinkId);
 

@@ -58,6 +58,10 @@ public class BookingService {
     private final BookingEmailService emailService;
     private final com.dietitian.service.notificationservice.WhatsAppService whatsAppService;
     private final com.dietitian.service.availabilityservice.AvailabilityService availabilityService;
+    private final com.dietitian.repository.employeerepository.EmployeeClientAccessRepository clientAccessRepository;
+    private final com.dietitian.repository.documentrepository.ClientDocumentRepository documentRepository;
+    private final com.dietitian.repository.consultationrepository.ConsultationPlanPaymentRepository planPaymentRepository;
+    private final com.dietitian.repository.notificationrepository.NotificationRepository notificationRepository;
     private final TransactionTemplate transactionTemplate;
 
     @Value("${app.meeting-link}")
@@ -71,12 +75,20 @@ public class BookingService {
             BookingEmailService emailService,
             com.dietitian.service.availabilityservice.AvailabilityService availabilityService,
             com.dietitian.service.notificationservice.WhatsAppService whatsAppService,
+            com.dietitian.repository.employeerepository.EmployeeClientAccessRepository clientAccessRepository,
+            com.dietitian.repository.documentrepository.ClientDocumentRepository documentRepository,
+            com.dietitian.repository.consultationrepository.ConsultationPlanPaymentRepository planPaymentRepository,
+            com.dietitian.repository.notificationrepository.NotificationRepository notificationRepository,
             PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.razorpayService = razorpayService;
         this.emailService = emailService;
         this.availabilityService = availabilityService;
         this.whatsAppService = whatsAppService;
+        this.clientAccessRepository = clientAccessRepository;
+        this.documentRepository = documentRepository;
+        this.planPaymentRepository = planPaymentRepository;
+        this.notificationRepository = notificationRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -401,6 +413,35 @@ public class BookingService {
         booking.setDriveFolderUrl(driveFolderUrl != null && !driveFolderUrl.isBlank() ? driveFolderUrl.trim() : null);
         booking.setClinicalNotes(clinicalNotes != null && !clinicalNotes.isBlank() ? clinicalNotes.trim() : null);
         return repository.save(booking);
+    }
+
+    @Transactional
+    public ConsultationBooking toggleBookingDisabled(UUID id) {
+        ConsultationBooking booking = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + id));
+        boolean current = Boolean.TRUE.equals(booking.getDisabled());
+        boolean nextState = !current;
+        booking.setDisabled(nextState);
+        if (nextState) {
+            clientAccessRepository.deleteByBookingId(id);
+        }
+        ConsultationBooking saved = repository.save(booking);
+        log.info("Toggled disabled status for booking id={} name={} now={}", id, booking.getName(), nextState);
+        return saved;
+    }
+
+    @Transactional
+    public void deleteBooking(UUID id) {
+        ConsultationBooking booking = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Booking not found: " + id));
+
+        clientAccessRepository.deleteByBookingId(id);
+        documentRepository.deleteByBookingId(id);
+        planPaymentRepository.deleteByBookingId(id);
+        notificationRepository.deleteByBookingId(id);
+        repository.delete(booking);
+
+        log.info("Permanently deleted booking id={} name={}", id, booking.getName());
     }
 
     @Transactional

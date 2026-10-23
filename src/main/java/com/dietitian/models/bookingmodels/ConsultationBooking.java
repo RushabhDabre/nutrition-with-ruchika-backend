@@ -135,4 +135,7 @@ public class ConsultationBooking {
 
     @Column(nullable = false, columnDefinition = "boolean default false")
     private Boolean whatsappConfirmationSent = false;
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private Boolean disabled = false;
 }

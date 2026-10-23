@@ -78,7 +78,7 @@ public class BookingController {
         Set<UUID> assignedSet = new HashSet<>(assignedIds);
 
         List<ConsultationBooking> filtered = allBookings.stream()
-                .filter(b -> assignedSet.contains(b.getId()))
+                .filter(b -> assignedSet.contains(b.getId()) && !Boolean.TRUE.equals(b.getDisabled()))
                 .map(this::sanitizeForEmployee)
                 .toList();
 
@@ -100,7 +100,7 @@ public class BookingController {
         Set<UUID> assignedSet = new HashSet<>(assignedIds);
 
         long count = bookingService.getConfirmedBookings().stream()
-                .filter(b -> assignedSet.contains(b.getId()) && Boolean.FALSE.equals(b.getViewed()))
+                .filter(b -> assignedSet.contains(b.getId()) && !Boolean.TRUE.equals(b.getDisabled()) && Boolean.FALSE.equals(b.getViewed()))
                 .count();
 
         return ResponseEntity.ok(count);
@@ -169,6 +169,30 @@ public class BookingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    @PatchMapping("/admin/bookings/{id}/toggle-disabled")
+    public ResponseEntity<?> toggleBookingDisabled(
+            @PathVariable UUID id,
+            Authentication authentication
+    ) {
+        if (!isSuperAdmin(authentication)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        ConsultationBooking updated = bookingService.toggleBookingDisabled(id);
+        return ResponseEntity.ok(updated);
+    }
+
+    @DeleteMapping("/admin/bookings/{id}")
+    public ResponseEntity<Void> deleteBooking(
+            @PathVariable UUID id,
+            Authentication authentication
+    ) {
+        if (!isSuperAdmin(authentication)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        bookingService.deleteBooking(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/bookings/payment-status")
     public ResponseEntity<PaymentRecoveryResponse> getPaymentRecoveryStatus(
             @RequestParam String orderId
@@ -226,6 +250,7 @@ public class BookingController {
         copy.setViewed(original.getViewed());
         copy.setWhatsappReminderSent(original.getWhatsappReminderSent());
         copy.setWhatsappConfirmationSent(original.getWhatsappConfirmationSent());
+        copy.setDisabled(original.getDisabled());
         copy.setCreatedAt(original.getCreatedAt());
         copy.setConfirmedAt(original.getConfirmedAt());
         return copy;
