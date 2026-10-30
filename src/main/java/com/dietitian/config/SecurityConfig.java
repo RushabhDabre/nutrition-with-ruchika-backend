@@ -134,6 +134,7 @@ public class SecurityConfig {
                         .ignoringRequestMatchers(
                                 "/api/bookings/create-order",
                                 "/api/bookings/verify-payment",
+                                "/api/bookings/*/intake",
                                 "/api/webhooks/razorpay",
                                 "/api/webhooks/whatsapp",
                                 "/api/programs/create-order",
@@ -173,6 +174,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/bookings/payment-status").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/bookings/create-order").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/bookings/verify-payment").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/bookings/*/intake").permitAll()
 
 
                 // Content - public read only, all writes go through /api/admin/**

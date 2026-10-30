@@ -42,6 +42,14 @@ public class BookingController {
         return ResponseEntity.ok(new VerifyPaymentResponse(true, booking));
     }
 
+    @PostMapping("/bookings/{id}/intake")
+    public ResponseEntity<?> updateIntake(
+            @PathVariable UUID id,
+            @RequestBody ClinicalIntakeUpdateRequest request) {
+        ConsultationBooking updated = bookingService.updateClinicalIntake(id, request);
+        return ResponseEntity.ok(Map.of("success", true, "booking", updated));
+    }
+
     @GetMapping("/bookings/availability")
     public ResponseEntity<List<SlotAvailability>> getAvailability(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {

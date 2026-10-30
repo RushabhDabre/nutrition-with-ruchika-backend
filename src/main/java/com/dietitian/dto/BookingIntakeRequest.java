@@ -11,46 +11,37 @@ import java.time.LocalTime;
 @Setter
 public class BookingIntakeRequest {
 
-    @NotBlank
+    @NotBlank(message = "Full name is required")
     private String name;
 
-    @NotNull
-    @Min(1) @Max(120)
     private Integer age;
 
-    @NotBlank
     private String gender;
 
-    @NotNull
-    @Positive
     private Double weightKg;
 
-    @NotNull
-    @Positive
     private Double heightCm;
 
-    @NotBlank
+    @NotBlank(message = "Please select or enter your health goal")
     private String goal;
 
-    @NotBlank
+    @NotBlank(message = "Phone number is required")
     @Pattern(regexp = "^[0-9+\\-\\s]{7,15}$", message = "Enter a valid phone number")
     private String phone;
 
-    @NotBlank
-    @Email
+    @NotBlank(message = "Email is required")
+    @Email(message = "Enter a valid email address")
     private String email;
 
-    @NotBlank
     private String city;
 
-    @NotBlank
     private String dietType;
 
     private String medication; // optional
 
-    @NotNull
+    @NotNull(message = "Booking date is required")
     private LocalDate bookingDate;
 
-    @NotNull
+    @NotNull(message = "Slot time is required")
     private LocalTime slotStartTime;
 }

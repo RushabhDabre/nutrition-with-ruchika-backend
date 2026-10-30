@@ -1,6 +1,7 @@
 package com.dietitian.service.bookingservice;
 
 import com.dietitian.dto.BookingIntakeRequest;
+import com.dietitian.dto.ClinicalIntakeUpdateRequest;
 import com.dietitian.dto.CreateOrderResponse;
 import com.dietitian.dto.DateAvailability;
 import com.dietitian.dto.SlotAvailability;
@@ -170,15 +171,15 @@ public class BookingService {
 
         final ConsultationBooking booking = new ConsultationBooking();
         booking.setName(request.getName());
-        booking.setAge(request.getAge());
-        booking.setGender(request.getGender());
-        booking.setWeightKg(request.getWeightKg());
-        booking.setHeightCm(request.getHeightCm());
+        booking.setAge(request.getAge() != null ? request.getAge() : 0);
+        booking.setGender(request.getGender() != null && !request.getGender().isBlank() ? request.getGender() : "Pending Intake");
+        booking.setWeightKg(request.getWeightKg() != null ? request.getWeightKg() : 0.0);
+        booking.setHeightCm(request.getHeightCm() != null ? request.getHeightCm() : 0.0);
         booking.setGoal(request.getGoal());
         booking.setPhone(request.getPhone());
         booking.setEmail(request.getEmail());
-        booking.setCity(request.getCity());
-        booking.setDietType(request.getDietType());
+        booking.setCity(request.getCity() != null && !request.getCity().isBlank() ? request.getCity() : "Pending Intake");
+        booking.setDietType(request.getDietType() != null && !request.getDietType().isBlank() ? request.getDietType() : "Pending Intake");
         booking.setMedication(request.getMedication());
         booking.setBookingDate(bookingDate);
         booking.setSlotStartTime(slotStartTime);
@@ -671,6 +672,23 @@ public class BookingService {
                 paymentId);
 
         throw new SecurityException("Booking is already confirmed with a different payment.");
+    }
+
+    @Transactional
+    public ConsultationBooking updateClinicalIntake(UUID id, ClinicalIntakeUpdateRequest req) {
+        ConsultationBooking booking = repository.findById(id)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Booking not found: " + id));
+
+        if (req.getAge() != null && req.getAge() > 0) booking.setAge(req.getAge());
+        if (req.getGender() != null && !req.getGender().isBlank()) booking.setGender(req.getGender());
+        if (req.getWeightKg() != null && req.getWeightKg() > 0) booking.setWeightKg(req.getWeightKg());
+        if (req.getHeightCm() != null && req.getHeightCm() > 0) booking.setHeightCm(req.getHeightCm());
+        if (req.getCity() != null && !req.getCity().isBlank()) booking.setCity(req.getCity());
+        if (req.getDietType() != null && !req.getDietType().isBlank()) booking.setDietType(req.getDietType());
+        if (req.getMedication() != null) booking.setMedication(req.getMedication());
+
+        log.info("Updated clinical intake for booking ID: {}", id);
+        return repository.save(booking);
     }
 
 }
